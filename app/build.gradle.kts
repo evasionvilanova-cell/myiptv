@@ -9,7 +9,7 @@ android {
 
     defaultConfig {
         applicationId = "com.xavi.mitv"
-        minSdk = 22          // Fire TV Stick (Fire OS 5) en adelante
+        minSdk = 23          // Fire OS 6 en adelante (necesario para el decodificador)
         targetSdk = 34
         // Cada compilación en GitHub sube el número de versión automáticamente
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
