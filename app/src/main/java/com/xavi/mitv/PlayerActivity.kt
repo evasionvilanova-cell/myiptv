@@ -37,6 +37,17 @@ class PlayerActivity : AppCompatActivity() {
 
     private var index = 0
     private var triedAltFormat = false
+    private var currentFormat = "ts"
+    private var http: DefaultHttpDataSource.Factory? = null
+    /** Identificaciones que probamos si el servidor rechaza la reproducción. */
+    private val userAgents = listOf(
+        Xtream.USER_AGENT,
+        "IPTVSmartersPlayer",
+        "VLC/3.0.20 LibVLC/3.0.20",
+        "okhttp/4.12.0",
+        "Mozilla/5.0 (Linux; Android 9; AFTMM) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+    )
+    private var uaIndex = 0
     private var resumePositionMs = 0L
     private var askedResume = false
     private val handler = Handler(Looper.getMainLooper())
@@ -123,8 +134,10 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun createPlayer() {
+        // Empieza con la identificación que funcionó la última vez
+        uaIndex = userAgents.indexOf(Prefs.userAgent(this)).coerceAtLeast(0)
         val http = DefaultHttpDataSource.Factory()
-            .setUserAgent(Xtream.USER_AGENT)
+            .setUserAgent(userAgents[uaIndex])
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(30_000)
@@ -136,6 +149,7 @@ class PlayerActivity : AppCompatActivity() {
 
         val p = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            .also { this.http = http }
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(30_000)
             .build()
@@ -157,11 +171,22 @@ class PlayerActivity : AppCompatActivity() {
                     p.prepare()
                     return
                 }
+                val detail = (error.cause?.message ?: error.message ?: "").take(160)
+                Log.w(TAG, "error ${error.errorCodeName} ua=${userAgents[uaIndex]} url=${current?.url}: $detail", error)
                 if (isLive && !triedAltFormat) {
                     triedAltFormat = true
-                    play(if (Prefs.format(this@PlayerActivity) == "ts") "m3u8" else "ts")
+                    play(if (currentFormat == "ts") "m3u8" else "ts")
+                } else if (uaIndex < userAgents.size - 1) {
+                    // Probamos con otra identificación de reproductor
+                    uaIndex++
+                    http?.setUserAgent(userAgents[uaIndex])
+                    triedAltFormat = false
+        uaIndex = userAgents.indexOf(Prefs.userAgent(this)).coerceAtLeast(0)
+        http?.setUserAgent(userAgents[uaIndex])
+                    play(Prefs.format(this@PlayerActivity), if (isLive) 0L else p.currentPosition)
                 } else {
-                    errorText.text = getString(if (isLive) R.string.play_error else R.string.play_error_vod)
+                    errorText.text = getString(if (isLive) R.string.play_error else R.string.play_error_vod) +
+                        "\n\n" + error.errorCodeName + "\n" + detail
                     errorText.visibility = View.VISIBLE
                 }
             }
@@ -176,7 +201,10 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_READY) errorText.visibility = View.GONE
+                if (state == Player.STATE_READY) {
+                    errorText.visibility = View.GONE
+                    Prefs.setUserAgent(this@PlayerActivity, userAgents[uaIndex])
+                }
                 if (state == Player.STATE_ENDED && !isLive) {
                     current?.key?.let { Progress.save(this@PlayerActivity, it, p.duration, p.duration) }
                     if (index < Store.playlist.size - 1) change(+1) else finish()
@@ -192,6 +220,7 @@ class PlayerActivity : AppCompatActivity() {
         val p = player ?: return
         val item = current ?: return
         val ch = item.liveChannel
+        currentFormat = format
         val url = if (ch != null) Xtream.streamUrl(creds, ch, format) else item.url ?: return
         val builder = MediaItem.Builder().setUri(url)
         if (url.endsWith(".m3u8")) builder.setMimeType(MimeTypes.APPLICATION_M3U8)

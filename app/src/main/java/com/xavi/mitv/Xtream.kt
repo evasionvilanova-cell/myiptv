@@ -97,6 +97,9 @@ object Prefs {
     fun format(c: Context): String = sp(c).getString("format", "ts") ?: "ts"
     fun setFormat(c: Context, f: String) = sp(c).edit().putString("format", f).apply()
 
+    fun userAgent(c: Context): String? = sp(c).getString("ua", null)
+    fun setUserAgent(c: Context, ua: String) = sp(c).edit().putString("ua", ua).apply()
+
     const val SUBS_OFF = "off"
     fun audioLang(c: Context): String? = sp(c).getString("audioLang", null)
     fun setAudioLang(c: Context, l: String) = sp(c).edit().putString("audioLang", l).apply()
