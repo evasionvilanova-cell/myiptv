@@ -6,6 +6,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import android.util.JsonReader
+import android.util.JsonToken
+import java.io.BufferedInputStream
+import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -143,16 +147,75 @@ object Xtream {
         return optString(key).trim()
     }
 
-    private suspend fun <T> parseArray(body: String, map: (JSONObject, Int) -> T?): List<T> =
-        withContext(Dispatchers.Default) {
-            val arr = try { JSONArray(body) } catch (e: Exception) { JSONArray() }
-            val out = ArrayList<T>(arr.length())
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                map(o, i)?.let { out += it }
+    /** Una fila de la lista: solo los campos simples (texto y números). */
+    private class Row(val m: HashMap<String, String>) {
+        fun str(k: String) = m[k]?.trim().orEmpty()
+        fun int(k: String, def: Int = -1) = m[k]?.trim()?.toDoubleOrNull()?.toInt() ?: def
+        fun long(k: String) = m[k]?.trim()?.toDoubleOrNull()?.toLong() ?: 0L
+    }
+
+    private fun readRow(r: JsonReader, keep: Set<String>): Row {
+        val m = HashMap<String, String>(keep.size * 2)
+        r.beginObject()
+        while (r.hasNext()) {
+            val name = r.nextName()
+            if (name !in keep) { r.skipValue(); continue }
+            when (r.peek()) {
+                JsonToken.STRING, JsonToken.NUMBER -> m[name] = r.nextString()
+                JsonToken.BOOLEAN -> m[name] = r.nextBoolean().toString()
+                else -> r.skipValue()
             }
-            out
         }
+        r.endObject()
+        return Row(m)
+    }
+
+    /**
+     * Descarga y lee la lista poco a poco (sin cargarla entera en memoria).
+     * Así funcionan catálogos enormes en el Fire Stick.
+     */
+    private suspend fun <T> stream(
+        url: String,
+        keep: Set<String>,
+        progress: ((Int) -> Unit)? = null,
+        map: (Row, Int) -> T?,
+    ): List<T> = withContext(Dispatchers.IO) {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 120_000
+        conn.setRequestProperty("User-Agent", USER_AGENT)
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) throw Exception("HTTP $code")
+            val out = ArrayList<T>()
+            JsonReader(InputStreamReader(BufferedInputStream(conn.inputStream, 64 * 1024), Charsets.UTF_8)).use { r ->
+                r.isLenient = true
+                fun each() {
+                    when (r.peek()) {
+                        JsonToken.BEGIN_OBJECT -> {
+                            map(readRow(r, keep), out.size)?.let { out += it }
+                            if (out.size % 1000 == 0) progress?.invoke(out.size)
+                        }
+                        else -> r.skipValue()
+                    }
+                }
+                when (r.peek()) {
+                    JsonToken.BEGIN_ARRAY -> {
+                        r.beginArray(); while (r.hasNext()) each(); r.endArray()
+                    }
+                    // Algunos paneles devuelven un objeto {"1": {...}, "2": {...}}
+                    JsonToken.BEGIN_OBJECT -> {
+                        r.beginObject(); while (r.hasNext()) { r.nextName(); each() }; r.endObject()
+                    }
+                    else -> {}
+                }
+            }
+            progress?.invoke(out.size)
+            out
+        } finally {
+            conn.disconnect()
+        }
+    }
 
     suspend fun login(c: Creds): Boolean {
         val o = JSONObject(get(api(c)))
@@ -161,33 +224,46 @@ object Xtream {
     }
 
     suspend fun categories(c: Creds, action: String): List<Category> =
-        parseArray(get(api(c, action))) { o, _ -> Category(o.str("category_id"), o.str("category_name")) }
-
-    suspend fun channels(c: Creds): List<Channel> =
-        parseArray(get(api(c, "get_live_streams"))) { o, i ->
-            val id = o.optInt("stream_id", -1)
-            if (id < 0) null
-            else Channel(id, o.optInt("num", i + 1), o.str("name"), o.str("category_id"), o.str("stream_icon"))
+        stream(api(c, action), setOf("category_id", "category_name")) { o, _ ->
+            Category(o.str("category_id"), o.str("category_name"))
         }
 
-    suspend fun vod(c: Creds): List<Vod> =
-        parseArray(get(api(c, "get_vod_streams"))) { o, _ ->
-            val id = o.optInt("stream_id", -1)
+    suspend fun channels(c: Creds, progress: ((Int) -> Unit)? = null): List<Channel> =
+        stream(
+            api(c, "get_live_streams"),
+            setOf("stream_id", "num", "name", "category_id", "stream_icon"), progress,
+        ) { o, i ->
+            val id = o.int("stream_id")
+            if (id < 0) null
+            else Channel(id, o.int("num", i + 1), o.str("name"), o.str("category_id"), o.str("stream_icon"))
+        }
+
+    suspend fun vod(c: Creds, progress: ((Int) -> Unit)? = null): List<Vod> =
+        stream(
+            api(c, "get_vod_streams"),
+            setOf("stream_id", "name", "category_id", "stream_icon", "container_extension", "added", "rating"),
+            progress,
+        ) { o, _ ->
+            val id = o.int("stream_id")
             if (id < 0) null
             else Vod(
                 id, o.str("name"), o.str("category_id"), o.str("stream_icon"),
                 o.str("container_extension").ifBlank { "mp4" },
-                o.str("added").toLongOrNull() ?: 0, o.str("rating"),
+                o.long("added"), o.str("rating"),
             )
         }
 
-    suspend fun series(c: Creds): List<Series> =
-        parseArray(get(api(c, "get_series"))) { o, _ ->
-            val id = o.optInt("series_id", -1)
+    suspend fun series(c: Creds, progress: ((Int) -> Unit)? = null): List<Series> =
+        stream(
+            api(c, "get_series"),
+            setOf("series_id", "name", "category_id", "cover", "plot", "last_modified", "rating", "genre"),
+            progress,
+        ) { o, _ ->
+            val id = o.int("series_id")
             if (id < 0) null
             else Series(
-                id, o.str("name"), o.str("category_id"), o.str("cover"), o.str("plot"),
-                o.str("last_modified").toLongOrNull() ?: 0, o.str("rating"), o.str("genre"),
+                id, o.str("name"), o.str("category_id"), o.str("cover"), o.str("plot").take(400),
+                o.long("last_modified"), o.str("rating"), o.str("genre"),
             )
         }
 

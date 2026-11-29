@@ -123,7 +123,9 @@ class MainActivity : AppCompatActivity() {
         loading.text = getString(R.string.loading)
         lifecycleScope.launch {
             try {
-                Repo.ensure(creds, m)
+                Repo.ensure(creds, m) { n ->
+                    if (mode == m) loading.text = getString(R.string.loading_count, modeName(m), n)
+                }
                 if (mode == m) buildRows()
             } catch (e: Exception) {
                 if (mode == m) {

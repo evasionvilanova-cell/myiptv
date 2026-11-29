@@ -97,8 +97,12 @@ class SearchActivity : AppCompatActivity() {
         status.text = getString(R.string.search_loading)
         lifecycleScope.launch {
             try {
-                Repo.ensure(creds, Mode.VOD)
-                Repo.ensure(creds, Mode.SERIES)
+                Repo.ensure(creds, Mode.VOD) { n ->
+                    status.text = getString(R.string.loading_count, getString(R.string.mode_vod), n)
+                }
+                Repo.ensure(creds, Mode.SERIES) { n ->
+                    status.text = getString(R.string.loading_count, getString(R.string.mode_series), n)
+                }
                 withContext(Dispatchers.Default) {
                     vodIndex = Store.vod.map { normalize(it.name) to it }
                     seriesIndex = Store.series.map { normalize(it.name) to it }

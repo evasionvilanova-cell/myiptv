@@ -1,29 +1,55 @@
 package com.xavi.mitv
 
-/** Carga cada sección una sola vez y la deja en Store. */
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** Carga cada sección una sola vez (aunque la pidan dos pantallas a la vez) y la deja en Store. */
 object Repo {
-    suspend fun ensure(creds: Creds, m: Mode) {
+    private val locks = Mode.values().associateWith { Mutex() }
+
+    /** progress recibe textos tipo "Cargando películas… 12000" (en el hilo principal). */
+    suspend fun ensure(creds: Creds, m: Mode, progress: ((Int) -> Unit)? = null) {
         if (m in Store.loaded) return
-        when (m) {
-            Mode.LIVE -> {
-                Store.liveCats = Xtream.categories(creds, "get_live_categories")
-                Store.channels = Xtream.channels(creds)
-                Store.liveCatNames.clear()
-                Store.liveCats.forEach { Store.liveCatNames[it.id] = it.name }
+        locks.getValue(m).withLock {
+            if (m in Store.loaded) return
+            val onMain: ((Int) -> Unit)? = progress?.let { cb ->
+                { n: Int -> android.os.Handler(android.os.Looper.getMainLooper()).post { cb(n) } }
             }
-            Mode.VOD -> {
-                Store.vodCats = Xtream.categories(creds, "get_vod_categories")
-                Store.vod = Xtream.vod(creds)
-                Store.vodCatNames.clear()
-                Store.vodCats.forEach { Store.vodCatNames[it.id] = it.name }
+            when (m) {
+                Mode.LIVE -> {
+                    val cats = Xtream.categories(creds, "get_live_categories")
+                    val items = Xtream.channels(creds, onMain)
+                    withContext(Dispatchers.Main) {
+                        Store.liveCats = cats
+                        Store.channels = items
+                        Store.liveCatNames.clear()
+                        cats.forEach { Store.liveCatNames[it.id] = it.name }
+                    }
+                }
+                Mode.VOD -> {
+                    val cats = Xtream.categories(creds, "get_vod_categories")
+                    val items = Xtream.vod(creds, onMain)
+                    withContext(Dispatchers.Main) {
+                        Store.vodCats = cats
+                        Store.vod = items
+                        Store.vodCatNames.clear()
+                        cats.forEach { Store.vodCatNames[it.id] = it.name }
+                    }
+                }
+                Mode.SERIES -> {
+                    val cats = Xtream.categories(creds, "get_series_categories")
+                    val items = Xtream.series(creds, onMain)
+                    withContext(Dispatchers.Main) {
+                        Store.seriesCats = cats
+                        Store.series = items
+                        Store.seriesCatNames.clear()
+                        cats.forEach { Store.seriesCatNames[it.id] = it.name }
+                    }
+                }
             }
-            Mode.SERIES -> {
-                Store.seriesCats = Xtream.categories(creds, "get_series_categories")
-                Store.series = Xtream.series(creds)
-                Store.seriesCatNames.clear()
-                Store.seriesCats.forEach { Store.seriesCatNames[it.id] = it.name }
-            }
+            Store.loaded += m
         }
-        Store.loaded += m
     }
 }
