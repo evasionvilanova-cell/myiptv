@@ -11,13 +11,11 @@
         android:orientation="vertical"
         android:padding="48dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/app_name"
-            android:textColor="@color/accent"
-            android:textSize="40sp"
-            android:textStyle="bold" />
+        <ImageView
+            android:layout_width="265dp"
+            android:layout_height="100dp"
+            android:contentDescription="@string/app_name"
+            android:src="@drawable/logo" />
 
         <TextView
             android:layout_width="wrap_content"

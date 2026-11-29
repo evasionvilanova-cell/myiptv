@@ -30,6 +30,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".SeriesActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".PlayerActivity"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false"

@@ -4,8 +4,14 @@
     android:height="48dp"
     android:viewportWidth="48"
     android:viewportHeight="48">
-    <path android:fillColor="#E8592B" android:pathData="M8,0h32a8,8 0,0 1,8 8v32a8,8 0,0 1,-8 8h-32a8,8 0,0 1,-8 -8v-32a8,8 0,0 1,8 -8z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M10,13h28a2,2 0,0 1,2 2v16a2,2 0,0 1,-2 2h-28a2,2 0,0 1,-2 -2v-16a2,2 0,0 1,2 -2z" />
-    <path android:fillColor="#E8592B" android:pathData="M21,18l8,5l-8,5z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M17,36h14v2h-14z" />
+    <!-- Fondo -->
+    <path android:fillColor="#E8592B" android:pathData="M10,0h28a10,10 0,0 1,10 10v28a10,10 0,0 1,-10 10h-28a10,10 0,0 1,-10 -10v-28a10,10 0,0 1,10 -10z" />
+    <!-- Antena -->
+    <path android:fillColor="#FFFFFF" android:pathData="M17,6.5l1.6,-1.2l5.4,5.2l5.4,-5.2l1.6,1.2l-5.4,5.3h-3.2z" />
+    <!-- Pantalla -->
+    <path android:fillColor="#FFFFFF" android:pathData="M11,12h26a3,3 0,0 1,3 3v19a3,3 0,0 1,-3 3h-26a3,3 0,0 1,-3 -3v-19a3,3 0,0 1,3 -3z" />
+    <!-- Play -->
+    <path android:fillColor="#E8592B" android:pathData="M20.5,18.5l10,6l-10,6z" />
+    <!-- Peana -->
+    <path android:fillColor="#FFFFFF" android:pathData="M17,40h14v2.5h-14z" />
 </vector>

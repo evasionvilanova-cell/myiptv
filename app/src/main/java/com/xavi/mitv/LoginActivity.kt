@@ -64,6 +64,7 @@ class LoginActivity : AppCompatActivity() {
                 }
                 if (ok) {
                     Prefs.saveCreds(this@LoginActivity, c)
+                    Store.reset()
                     openMain()
                 } else {
                     status.text = getString(R.string.wrong_login)
