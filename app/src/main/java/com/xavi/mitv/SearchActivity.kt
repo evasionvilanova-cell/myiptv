@@ -14,7 +14,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.Normalizer
 
-/** Buscador estilo Netflix: teclado propio en pantalla (mando) + resultados a la derecha. */
+/**
+ * Buscador con teclado propio en pantalla.
+ * - Con "mode" (y opcionalmente "cat"): busca solo dentro de esa sección/categoría, al instante.
+ * - Sin "mode": busca en todo lo que ya esté cargado y carga el resto en segundo plano.
+ */
 class SearchActivity : AppCompatActivity() {
 
     private lateinit var creds: Creds
@@ -24,17 +28,24 @@ class SearchActivity : AppCompatActivity() {
     private lateinit var results: RecyclerView
     private lateinit var adapter: ItemAdapter<Any>
     private var searchJob: Job? = null
-    private var ready = false
     private var query = ""
 
-    // Índices normalizados (sin acentos, minúsculas) para buscar rápido
-    private var vodIndex: List<Pair<String, Vod>> = emptyList()
-    private var seriesIndex: List<Pair<String, Series>> = emptyList()
+    private var scopeMode: Mode? = null
+    private var scopeCat: String? = null
+    private var scopeName = ""
+
+    /** (texto normalizado, elemento) */
+    private var index: List<Pair<String, Any>> = emptyList()
+    private val loadingNow = mutableSetOf<Mode>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         creds = Prefs.creds(this) ?: run { finish(); return }
         setContentView(R.layout.activity_search)
+
+        scopeMode = intent.getStringExtra("mode")?.let { runCatching { Mode.valueOf(it) }.getOrNull() }
+        scopeCat = intent.getStringExtra("cat")?.takeIf { it != CategoryActivity.ALL }
+        scopeName = intent.getStringExtra("catName").orEmpty()
 
         queryView = findViewById(R.id.query)
         status = findViewById(R.id.status)
@@ -42,8 +53,8 @@ class SearchActivity : AppCompatActivity() {
         results = findViewById(R.id.results)
 
         // ----- Teclado -----
-        val letters = "ABCDEFGHIJKLMNÑOPQRSTUVWXYZ1234567890".map { it.toString() }
-        val keys = letters + listOf(KEY_SPACE, KEY_DEL, KEY_CLEAR)
+        val keys = "ABCDEFGHIJKLMNÑOPQRSTUVWXYZ1234567890".map { it.toString() } +
+            listOf(KEY_SPACE, KEY_DEL, KEY_CLEAR)
         val keyAdapter = ItemAdapter<String>(
             R.layout.key_button,
             label = {
@@ -59,8 +70,7 @@ class SearchActivity : AppCompatActivity() {
         keyAdapter.items = keys
         val glm = GridLayoutManager(this, KEY_COLUMNS)
         glm.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-            override fun getSpanSize(position: Int): Int =
-                if (keys[position].length > 1) KEY_COLUMNS / 3 else 1
+            override fun getSpanSize(position: Int): Int = if (keys[position].length > 1) KEY_COLUMNS / 3 else 1
         }
         keysRv.layoutManager = glm
         keysRv.adapter = keyAdapter
@@ -72,6 +82,7 @@ class SearchActivity : AppCompatActivity() {
                 when (it) {
                     is Vod -> it.name
                     is Series -> getString(R.string.series_tag, it.name)
+                    is Channel -> getString(R.string.channel_tag, it.name)
                     else -> ""
                 }
             },
@@ -79,6 +90,7 @@ class SearchActivity : AppCompatActivity() {
                 when (it) {
                     is Vod -> it.icon
                     is Series -> it.cover
+                    is Channel -> it.icon
                     else -> null
                 }
             },
@@ -87,6 +99,10 @@ class SearchActivity : AppCompatActivity() {
                 when (item) {
                     is Vod -> Nav.playVod(this, creds, item)
                     is Series -> Nav.openSeries(this, item)
+                    is Channel -> {
+                        val chans = adapter.items.filterIsInstance<Channel>()
+                        Nav.playLive(this, chans, chans.indexOf(item).coerceAtLeast(0))
+                    }
                 }
             },
         )
@@ -94,26 +110,62 @@ class SearchActivity : AppCompatActivity() {
         results.adapter = adapter
 
         updateQueryView()
-        status.text = getString(R.string.search_loading)
-        lifecycleScope.launch {
-            try {
-                Repo.ensure(creds, Mode.VOD) { n ->
-                    status.text = getString(R.string.loading_count, getString(R.string.mode_vod), n)
+        rebuildIndex()
+
+        // Búsqueda general: carga en segundo plano lo que falte, sin bloquear
+        if (scopeMode == null) {
+            for (m in listOf(Mode.VOD, Mode.SERIES, Mode.LIVE)) {
+                if (m in Store.loaded) continue
+                loadingNow += m
+                lifecycleScope.launch {
+                    try { Repo.ensure(creds, m) } catch (_: Exception) {}
+                    loadingNow -= m
+                    rebuildIndex()
                 }
-                Repo.ensure(creds, Mode.SERIES) { n ->
-                    status.text = getString(R.string.loading_count, getString(R.string.mode_series), n)
-                }
-                withContext(Dispatchers.Default) {
-                    vodIndex = Store.vod.map { normalize(it.name) to it }
-                    seriesIndex = Store.series.map { normalize(it.name) to it }
-                }
-                ready = true
-                scheduleSearch(0)
-            } catch (e: Exception) {
-                status.text = getString(R.string.load_error, e.message ?: "?")
             }
+            updateStatus()
         }
         keysRv.post { keysRv.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
+    }
+
+    private fun rebuildIndex() {
+        lifecycleScope.launch {
+            index = withContext(Dispatchers.Default) {
+                val out = ArrayList<Pair<String, Any>>()
+                fun want(m: Mode) = (scopeMode == null || scopeMode == m) && m in Store.loaded
+                fun inCat(catId: String) = scopeCat == null || catId == scopeCat
+                if (want(Mode.SERIES)) Store.series.forEach { if (inCat(it.categoryId)) out += normalize(it.name) to it }
+                if (want(Mode.VOD)) Store.vod.forEach { if (inCat(it.categoryId)) out += normalize(it.name) to it }
+                if (want(Mode.LIVE)) Store.channels.forEach { if (inCat(it.categoryId)) out += normalize(it.name) to it }
+                out
+            }
+            updateStatus()
+            scheduleSearch(0)
+        }
+    }
+
+    private fun updateStatus(found: Int? = null) {
+        val scope = scopeMode
+        val base = when {
+            found != null && found == 0 -> getString(R.string.search_none)
+            found != null -> getString(R.string.search_count, found)
+            scope != null -> getString(
+                R.string.search_in_scope,
+                scopeName.ifBlank { getString(modeLabel(scope)) }, index.size,
+            )
+            else -> getString(R.string.search_in_all, index.size)
+        }
+        status.text = if (loadingNow.isEmpty()) base
+        else base + "\n" + getString(
+            R.string.search_still_loading,
+            loadingNow.joinToString(", ") { getString(modeLabel(it)) },
+        )
+    }
+
+    private fun modeLabel(m: Mode) = when (m) {
+        Mode.LIVE -> R.string.mode_live
+        Mode.VOD -> R.string.mode_vod
+        Mode.SERIES -> R.string.mode_series
     }
 
     private fun press(k: String) {
@@ -145,31 +197,26 @@ class SearchActivity : AppCompatActivity() {
     }
 
     private fun normalize(s: String): String =
-        Normalizer.normalize(s, Normalizer.Form.NFD)
-            .replace(Regex("\\p{Mn}+"), "")
-            .lowercase()
+        Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase()
 
-    private fun scheduleSearch(delayMs: Long = 250) {
-        if (!ready) return
+    private fun scheduleSearch(delayMs: Long = 200) {
         searchJob?.cancel()
         searchJob = lifecycleScope.launch {
             delay(delayMs)
             val q = normalize(query.trim())
-            if (q.length < 2) {
+            if (q.isEmpty()) {
                 adapter.items = emptyList()
-                status.text = getString(R.string.search_ready, Store.vod.size, Store.series.size)
+                updateStatus()
                 return@launch
             }
             val words = q.split(" ").filter { it.isNotBlank() }
+            val idx = index
             val found: List<Any> = withContext(Dispatchers.Default) {
-                val s = seriesIndex.filter { (n, _) -> words.all { it in n } }.map { it.second }
-                val v = vodIndex.filter { (n, _) -> words.all { it in n } }.map { it.second }
-                (s + v).take(300)
+                idx.asSequence().filter { (n, _) -> words.all { it in n } }.map { it.second }.take(300).toList()
             }
             adapter.items = found
             results.scrollToPosition(0)
-            status.text = if (found.isEmpty()) getString(R.string.search_none)
-            else getString(R.string.search_count, found.size)
+            updateStatus(found.size)
         }
     }
 

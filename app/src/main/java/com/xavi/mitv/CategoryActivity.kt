@@ -21,6 +21,7 @@ class CategoryActivity : AppCompatActivity() {
     private lateinit var vodAdapter: ItemAdapter<Vod>
     private lateinit var seriesAdapter: ItemAdapter<Series>
     private var currentCat: String? = null
+    private var currentCatName = ""
     private var favs: Set<Int> = emptySet()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,6 +35,14 @@ class CategoryActivity : AppCompatActivity() {
         catsRv = findViewById(R.id.categories)
         gridRv = findViewById(R.id.grid)
         header = findViewById(R.id.header)
+        findViewById<TextView>(R.id.search_btn).setOnClickListener {
+            startActivity(
+                android.content.Intent(this, SearchActivity::class.java)
+                    .putExtra("mode", mode.name)
+                    .putExtra("cat", currentCat)
+                    .putExtra("catName", currentCatName)
+            )
+        }
 
         catAdapter = ItemAdapter(
             R.layout.item_row,
@@ -95,6 +104,7 @@ class CategoryActivity : AppCompatActivity() {
     private fun show(c: Category) {
         if (c.id == currentCat) return
         currentCat = c.id
+        currentCatName = c.name
         val n = when (mode) {
             Mode.LIVE -> {
                 liveAdapter.items = if (c.id == ALL) Store.channels else Store.channels.filter { it.categoryId == c.id }
