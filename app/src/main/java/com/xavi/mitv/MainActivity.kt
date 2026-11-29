@@ -124,7 +124,17 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 Repo.ensure(creds, m) { n ->
-                    if (mode == m) loading.text = getString(R.string.loading_count, modeName(m), n)
+                    if (mode == m) loading.text = getString(
+                        R.string.loading_count,
+                        getString(
+                            when (m) {
+                                Mode.LIVE -> R.string.mode_live
+                                Mode.VOD -> R.string.mode_vod
+                                Mode.SERIES -> R.string.mode_series
+                            }
+                        ),
+                        n,
+                    )
                 }
                 if (mode == m) buildRows()
             } catch (e: Exception) {
