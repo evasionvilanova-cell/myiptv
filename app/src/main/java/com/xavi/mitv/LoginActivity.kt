@@ -24,6 +24,27 @@ class LoginActivity : AppCompatActivity() {
         val user = findViewById<EditText>(R.id.user)
         val pass = findViewById<EditText>(R.id.pass)
         val formatBtn = findViewById<Button>(R.id.format)
+        val langBtn = findViewById<Button>(R.id.lang)
+        fun refreshLang() {
+            val l = Prefs.catalogLang(this)
+            langBtn.text = getString(R.string.lang_label, getString(
+                when (l) {
+                    "ES" -> R.string.lang_es
+                    "EN" -> R.string.lang_en
+                    "FR" -> R.string.lang_fr
+                    else -> R.string.lang_all
+                }
+            ))
+        }
+        refreshLang()
+        langBtn.setOnClickListener {
+            val opts = LangFilter.OPTIONS
+            val next = opts[(opts.indexOf(Prefs.catalogLang(this)) + 1).mod(opts.size)]
+            Prefs.setCatalogLang(this, next)
+            Store.lang = next
+            Store.reset()   // se recargará el catálogo con el nuevo idioma
+            refreshLang()
+        }
         val loginBtn = findViewById<Button>(R.id.login)
         val status = findViewById<TextView>(R.id.status)
 

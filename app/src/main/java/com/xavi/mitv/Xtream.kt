@@ -60,6 +60,8 @@ object Store {
     val loaded = mutableSetOf<Mode>()
     /** Cuándo se cargó cada sección (para refrescar el catálogo solo). */
     val loadedAt = HashMap<Mode, Long>()
+    /** Idioma del catálogo elegido en Ajustes (ES, EN, FR o ALL). */
+    var lang: String = "ALL"
 
     var playlist: List<PlayItem> = emptyList()
     var currentSeries: Series? = null
@@ -100,6 +102,9 @@ object Prefs {
     fun setAudioLang(c: Context, l: String) = sp(c).edit().putString("audioLang", l).apply()
     fun subLang(c: Context): String? = sp(c).getString("subLang", null)
     fun setSubLang(c: Context, l: String) = sp(c).edit().putString("subLang", l).apply()
+
+    fun catalogLang(c: Context): String = sp(c).getString("catalogLang", "ALL") ?: "ALL"
+    fun setCatalogLang(c: Context, l: String) = sp(c).edit().putString("catalogLang", l).apply()
 
     fun favorites(c: Context): Set<Int> =
         (sp(c).getStringSet("favs", emptySet()) ?: emptySet()).mapNotNull { it.toIntOrNull() }.toSet()

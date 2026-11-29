@@ -41,6 +41,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         setContentView(R.layout.activity_main)
+        Store.lang = Prefs.catalogLang(this)
         favs = Prefs.favorites(this)
 
         rowsRv = findViewById(R.id.rows)
@@ -97,6 +98,11 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (Repo.isStale()) {
             refreshCatalog()
+            return
+        }
+        // Si se ha cambiado el idioma del catálogo en Ajustes, recarga
+        if (::rowsRv.isInitialized && mode !in Store.loaded && loading.visibility != View.VISIBLE) {
+            loadMode(mode)
             return
         }
         val newFavs = Prefs.favorites(this)

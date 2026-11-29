@@ -71,4 +71,9 @@
     <string name="search_still_loading">Cargando todavía: %1$s…</string>
     <string name="tab_refresh">↻ Actualizar</string>
     <string name="refreshing">Actualizando catálogo…</string>
+    <string name="lang_label">Idioma del catálogo: %1$s</string>
+    <string name="lang_es">Español</string>
+    <string name="lang_en">Inglés</string>
+    <string name="lang_fr">Francés</string>
+    <string name="lang_all">Todos (español primero)</string>
 </resources>

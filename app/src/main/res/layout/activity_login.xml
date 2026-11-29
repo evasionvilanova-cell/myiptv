@@ -59,6 +59,12 @@
             android:textColor="@color/text" />
 
         <Button
+            android:id="@+id/lang"
+            android:layout_width="520dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" />
+
+        <Button
             android:id="@+id/format"
             android:layout_width="520dp"
             android:layout_height="wrap_content"

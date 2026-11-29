@@ -10,6 +10,18 @@ object Repo {
     /** Pasado este tiempo, el catálogo se vuelve a descargar solo. */
     const val MAX_AGE_MS = 6 * 60 * 60 * 1000L
 
+    /** Aplica el idioma del catálogo: quita categorías (y su contenido) de otros idiomas. */
+    private fun <T> filtered(
+        allCats: List<Category>, allItems: List<T>, catOf: (T) -> String,
+    ): Pair<List<Category>, List<T>> {
+        val cats = LangFilter.apply(Store.lang, allCats)
+        if (Store.lang == LangFilter.ALL) return cats to allItems
+        val keep = cats.map { it.id }.toHashSet()
+        val known = allCats.map { it.id }.toHashSet()
+        // Se queda lo de categorías visibles y lo que no tiene categoría conocida
+        return cats to allItems.filter { catOf(it).let { c -> c in keep || c !in known } }
+    }
+
     fun isStale(): Boolean {
         val oldest = Store.loadedAt.values.minOrNull() ?: return false
         return System.currentTimeMillis() - oldest > MAX_AGE_MS
@@ -27,8 +39,9 @@ object Repo {
             }
             when (m) {
                 Mode.LIVE -> {
-                    val cats = Xtream.categories(creds, "get_live_categories")
-                    val items = Xtream.channels(creds, onMain)
+                    val (cats, items) = filtered(
+                        Xtream.categories(creds, "get_live_categories"), Xtream.channels(creds, onMain),
+                    ) { it.categoryId }
                     withContext(Dispatchers.Main) {
                         Store.liveCats = cats
                         Store.channels = items
@@ -37,8 +50,9 @@ object Repo {
                     }
                 }
                 Mode.VOD -> {
-                    val cats = Xtream.categories(creds, "get_vod_categories")
-                    val items = Xtream.vod(creds, onMain)
+                    val (cats, items) = filtered(
+                        Xtream.categories(creds, "get_vod_categories"), Xtream.vod(creds, onMain),
+                    ) { it.categoryId }
                     withContext(Dispatchers.Main) {
                         Store.vodCats = cats
                         Store.vod = items
@@ -47,8 +61,9 @@ object Repo {
                     }
                 }
                 Mode.SERIES -> {
-                    val cats = Xtream.categories(creds, "get_series_categories")
-                    val items = Xtream.series(creds, onMain)
+                    val (cats, items) = filtered(
+                        Xtream.categories(creds, "get_series_categories"), Xtream.series(creds, onMain),
+                    ) { it.categoryId }
                     withContext(Dispatchers.Main) {
                         Store.seriesCats = cats
                         Store.series = items
