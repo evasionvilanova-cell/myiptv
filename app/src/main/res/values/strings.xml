@@ -60,4 +60,8 @@
     <string name="search_ready">Busca entre %1$d películas y %2$d series</string>
     <string name="loading_count">Cargando %1$s… %2$d</string>
     <string name="tracks_button">🔊 Idioma y subtítulos</string>
+    <string name="track_unsupported">no compatible</string>
+    <string name="track_unsupported_msg">El Fire Stick no puede reproducir ese audio (formato no compatible)</string>
+    <string name="track_changing">Cambiando a %1$s…</string>
+    <string name="no_subs_in_file">(este vídeo no trae subtítulos)</string>
 </resources>

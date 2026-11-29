@@ -3,6 +3,7 @@ package com.xavi.mitv
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.widget.TextView
@@ -46,6 +47,8 @@ class PlayerActivity : AppCompatActivity() {
             handler.postDelayed(this, 10_000)
         }
     }
+
+    companion object { const val TAG = "MiTV" }
 
     private val current: PlayItem? get() = Store.playlist.getOrNull(index)
     private val isLive: Boolean get() = current?.live == true
@@ -163,6 +166,15 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
 
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                tracks.groups.forEach { g ->
+                    for (i in 0 until g.length) if (g.isTrackSelected(i)) {
+                        val f = g.getTrackFormat(i)
+                        Log.i(TAG, "selected type=${g.type} lang=${f.language} mime=${f.sampleMimeType}")
+                    }
+                }
+            }
+
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) errorText.visibility = View.GONE
                 if (state == Player.STATE_ENDED && !isLive) {
@@ -219,66 +231,99 @@ class PlayerActivity : AppCompatActivity() {
         else name.replaceFirstChar { it.titlecase(Locale("es")) }
     }
 
+    /** Aplica el cambio y vuelve a cargar desde el mismo punto para que se note al momento. */
+    private fun applyTracks(p: ExoPlayer, build: (androidx.media3.common.TrackSelectionParameters.Builder) -> Unit) {
+        val b = p.trackSelectionParameters.buildUpon()
+        build(b)
+        p.trackSelectionParameters = b.build()
+        if (!isLive) p.seekTo(p.currentPosition)
+    }
+
+    private fun codecName(mime: String?): String = when {
+        mime == null -> ""
+        mime.contains("ac3", true) && mime.contains("e", true) && mime.contains("eac3", true) -> "E-AC3"
+        mime.contains("ac3", true) -> "AC3"
+        mime.contains("dts", true) -> "DTS"
+        mime.contains("mp4a", true) || mime.contains("aac", true) -> "AAC"
+        mime.contains("mpeg", true) -> "MP3"
+        mime.contains("opus", true) -> "Opus"
+        mime.contains("subrip", true) -> "SRT"
+        mime.contains("ssa", true) -> "ASS"
+        mime.contains("pgs", true) -> "PGS"
+        mime.contains("dvbsubs", true) -> "DVB"
+        mime.contains("vtt", true) -> "VTT"
+        else -> mime.substringAfter('/')
+    }
+
     private fun showTracksDialog() {
         val p = player ?: return
         val labels = mutableListOf<String>()
         val actions = mutableListOf<() -> Unit>()
-
         val groups = p.currentTracks.groups
-        // Audio
+
+        // ----- Audio -----
         groups.filter { it.type == C.TRACK_TYPE_AUDIO }.forEach { g ->
             for (i in 0 until g.length) {
-                if (!g.isTrackSupported(i)) continue
                 val f = g.getTrackFormat(i)
+                val supported = g.isTrackSupported(i)
+                Log.i(TAG, "audio lang=${f.language} label=${f.label} mime=${f.sampleMimeType} ch=${f.channelCount} supported=$supported selected=${g.isTrackSelected(i)}")
                 val extra = listOfNotNull(
                     f.label,
-                    if (f.channelCount > 2) "${f.channelCount}.ch" else null,
+                    codecName(f.sampleMimeType).ifBlank { null },
+                    if (f.channelCount > 2) "${f.channelCount} canales" else null,
+                    if (!supported) getString(R.string.track_unsupported) else null,
                 ).joinToString(" · ")
                 val mark = if (g.isTrackSelected(i)) "✓ " else "    "
                 labels += mark + getString(R.string.track_audio, langName(f.language)) +
-                    if (extra.isNotEmpty()) " ($extra)" else ""
+                    if (extra.isNotEmpty()) "  ($extra)" else ""
                 actions += {
-                    p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-                        .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
-                        .build()
-                    f.language?.let { Prefs.setAudioLang(this, it) }
-                }
-            }
-        }
-        // Subtítulos
-        val textGroups = groups.filter { it.type == C.TRACK_TYPE_TEXT }
-        if (textGroups.isNotEmpty()) {
-            val subsOff = p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) ||
-                textGroups.none { it.isSelected }
-            labels += (if (subsOff) "✓ " else "    ") + getString(R.string.subs_off)
-            actions += {
-                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                    .build()
-                Prefs.setSubLang(this, Prefs.SUBS_OFF)
-            }
-            textGroups.forEach { g ->
-                for (i in 0 until g.length) {
-                    if (!g.isTrackSupported(i)) continue
-                    val f = g.getTrackFormat(i)
-                    val mark = if (!subsOff && g.isTrackSelected(i)) "✓ " else "    "
-                    labels += mark + getString(R.string.track_subs, langName(f.language)) +
-                        (f.label?.let { " ($it)" } ?: "")
-                    actions += {
-                        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
-                            .build()
-                        f.language?.let { Prefs.setSubLang(this, it) }
+                    if (!supported) {
+                        Toast.makeText(this, R.string.track_unsupported_msg, Toast.LENGTH_LONG).show()
+                    } else {
+                        applyTracks(p) {
+                            it.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                            it.setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                        }
+                        f.language?.let { l -> Prefs.setAudioLang(this, l) }
+                        Toast.makeText(this, getString(R.string.track_changing, langName(f.language)), Toast.LENGTH_SHORT).show()
                     }
                 }
             }
         }
 
-        if (labels.isEmpty()) {
-            Toast.makeText(this, R.string.no_tracks, Toast.LENGTH_SHORT).show()
-            return
+        // ----- Subtítulos -----
+        val textGroups = groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        val subsOff = p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) ||
+            textGroups.none { it.isSelected }
+        labels += (if (subsOff) "✓ " else "    ") + getString(R.string.subs_off)
+        actions += {
+            applyTracks(p) { it.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true) }
+            Prefs.setSubLang(this, Prefs.SUBS_OFF)
         }
+        textGroups.forEach { g ->
+            for (i in 0 until g.length) {
+                val f = g.getTrackFormat(i)
+                val supported = g.isTrackSupported(i)
+                Log.i(TAG, "text lang=${f.language} label=${f.label} mime=${f.sampleMimeType} codecs=${f.codecs} supported=$supported selected=${g.isTrackSelected(i)}")
+                val extra = listOfNotNull(
+                    f.label,
+                    codecName(f.sampleMimeType).ifBlank { null },
+                    if (!supported) getString(R.string.track_unsupported) else null,
+                ).joinToString(" · ")
+                val mark = if (!subsOff && g.isTrackSelected(i)) "✓ " else "    "
+                labels += mark + getString(R.string.track_subs, langName(f.language)) +
+                    if (extra.isNotEmpty()) "  ($extra)" else ""
+                actions += {
+                    applyTracks(p) {
+                        it.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        it.setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                    }
+                    f.language?.let { l -> Prefs.setSubLang(this, l) }
+                }
+            }
+        }
+        if (textGroups.isEmpty()) labels[labels.size - 1] = labels.last() + "   " + getString(R.string.no_subs_in_file)
+
         AlertDialog.Builder(this)
             .setTitle(R.string.tracks_title)
             .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
