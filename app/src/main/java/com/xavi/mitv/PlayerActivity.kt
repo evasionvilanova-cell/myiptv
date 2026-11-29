@@ -6,17 +6,23 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.widget.TextView
+import android.widget.Toast
 import androidx.annotation.OptIn
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import java.util.Locale
 
 @OptIn(UnstableApi::class)
 class PlayerActivity : AppCompatActivity() {
@@ -30,8 +36,15 @@ class PlayerActivity : AppCompatActivity() {
     private var index = 0
     private var triedAltFormat = false
     private var resumePositionMs = 0L
+    private var askedResume = false
     private val handler = Handler(Looper.getMainLooper())
     private val hideOverlay = Runnable { overlay.visibility = View.GONE }
+    private val saveTicker = object : Runnable {
+        override fun run() {
+            saveProgress()
+            handler.postDelayed(this, 10_000)
+        }
+    }
 
     private val current: PlayItem? get() = Store.playlist.getOrNull(index)
     private val isLive: Boolean get() = current?.live == true
@@ -48,9 +61,12 @@ class PlayerActivity : AppCompatActivity() {
         index = intent.getIntExtra("index", 0).coerceIn(0, Store.playlist.size - 1)
 
         if (!isLive) {
-            // Películas y series: controles de pausa / avance / retroceso
+            // Películas y series: barra con pausa, avance, retroceso, idioma y subtítulos
             playerView.useController = true
             playerView.controllerShowTimeoutMs = 4000
+            playerView.setShowSubtitleButton(true)
+            playerView.setShowNextButton(false)
+            playerView.setShowPreviousButton(false)
             playerView.isFocusable = true
             playerView.requestFocus()
         }
@@ -59,15 +75,41 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         createPlayer()
+        val item = current ?: return
+        val saved = Progress.get(this, item.key)
+        if (!isLive && !askedResume && saved?.resumable == true) {
+            askedResume = true
+            AlertDialog.Builder(this)
+                .setTitle(item.title)
+                .setItems(
+                    arrayOf(
+                        getString(R.string.resume_from, Progress.format(saved.pos)),
+                        getString(R.string.start_over),
+                    )
+                ) { _, which -> play(Prefs.format(this), if (which == 0) saved.pos else 0L) }
+                .setOnCancelListener { finish() }
+                .show()
+            return
+        }
+        askedResume = true
         play(Prefs.format(this), resumePositionMs)
     }
 
     override fun onStop() {
         super.onStop()
-        handler.removeCallbacks(hideOverlay)
+        handler.removeCallbacksAndMessages(null)
+        saveProgress()
         player?.let { if (!isLive) resumePositionMs = it.currentPosition }
         player?.release()
         player = null
+    }
+
+    private fun saveProgress() {
+        val p = player ?: return
+        val item = current ?: return
+        val key = item.key ?: return
+        if (item.live) return
+        Progress.save(this, key, p.currentPosition, p.duration)
     }
 
     private fun createPlayer() {
@@ -77,8 +119,25 @@ class PlayerActivity : AppCompatActivity() {
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(30_000)
 
-        val p = ExoPlayer.Builder(this)
+        // Usa decodificadores del sistema y, si hace falta, alternativos
+        val renderers = DefaultRenderersFactory(this)
+            .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+
+        val p = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            .setSeekBackIncrementMs(10_000)
+            .setSeekForwardIncrementMs(30_000)
+            .build()
+
+        // Idiomas preferidos (los últimos que elegiste; por defecto español)
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .setPreferredAudioLanguage(Prefs.audioLang(this) ?: "es")
+            .apply {
+                val sub = Prefs.subLang(this@PlayerActivity)
+                if (sub == Prefs.SUBS_OFF) setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                else if (sub != null) setPreferredTextLanguage(sub)
+            }
             .build()
 
         p.addListener(object : Player.Listener {
@@ -89,7 +148,6 @@ class PlayerActivity : AppCompatActivity() {
                     return
                 }
                 if (isLive && !triedAltFormat) {
-                    // Si falla un formato, probamos el otro (TS <-> HLS)
                     triedAltFormat = true
                     play(if (Prefs.format(this@PlayerActivity) == "ts") "m3u8" else "ts")
                 } else {
@@ -100,12 +158,15 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) errorText.visibility = View.GONE
-                // Al acabar un episodio, pasa al siguiente
-                if (state == Player.STATE_ENDED && !isLive && index < Store.playlist.size - 1) change(+1)
+                if (state == Player.STATE_ENDED && !isLive) {
+                    current?.key?.let { Progress.save(this@PlayerActivity, it, p.duration, p.duration) }
+                    if (index < Store.playlist.size - 1) change(+1) else finish()
+                }
             }
         })
         playerView.player = p
         player = p
+        handler.postDelayed(saveTicker, 10_000)
     }
 
     private fun play(format: String, startMs: Long = 0L) {
@@ -119,12 +180,14 @@ class PlayerActivity : AppCompatActivity() {
         if (startMs > 0) p.seekTo(startMs)
         p.prepare()
         p.playWhenReady = true
+        item.seriesId?.let { sid -> item.key?.let { Progress.markSeries(this, sid, it) } }
         showOverlay(item)
     }
 
     private fun change(delta: Int) {
         val size = Store.playlist.size
         if (size == 0) return
+        saveProgress()
         index = if (isLive) (index + delta).mod(size) else (index + delta).coerceIn(0, size - 1)
         triedAltFormat = false
         resumePositionMs = 0L
@@ -133,20 +196,121 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun showOverlay(item: PlayItem) {
-        overlay.text = if (item.subtitle.isEmpty()) item.title else "${item.title}\n${item.subtitle}"
+        val base = if (item.subtitle.isEmpty()) item.title else "${item.title}\n${item.subtitle}"
+        overlay.text = if (item.live) base else base + "\n" + getString(R.string.menu_hint)
         overlay.visibility = View.VISIBLE
         handler.removeCallbacks(hideOverlay)
         handler.postDelayed(hideOverlay, 4000)
     }
 
+    // ---------- Idioma y subtítulos ----------
+
+    private fun langName(code: String?): String {
+        if (code.isNullOrBlank() || code == "und") return getString(R.string.lang_unknown)
+        val name = Locale(code).getDisplayLanguage(Locale("es"))
+        return if (name.isBlank() || name == code) code.uppercase()
+        else name.replaceFirstChar { it.titlecase(Locale("es")) }
+    }
+
+    private fun showTracksDialog() {
+        val p = player ?: return
+        val labels = mutableListOf<String>()
+        val actions = mutableListOf<() -> Unit>()
+
+        val groups = p.currentTracks.groups
+        // Audio
+        groups.filter { it.type == C.TRACK_TYPE_AUDIO }.forEach { g ->
+            for (i in 0 until g.length) {
+                if (!g.isTrackSupported(i)) continue
+                val f = g.getTrackFormat(i)
+                val extra = listOfNotNull(
+                    f.label,
+                    if (f.channelCount > 2) "${f.channelCount}.ch" else null,
+                ).joinToString(" · ")
+                val mark = if (g.isTrackSelected(i)) "✓ " else "    "
+                labels += mark + getString(R.string.track_audio, langName(f.language)) +
+                    if (extra.isNotEmpty()) " ($extra)" else ""
+                actions += {
+                    p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                        .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                        .build()
+                    f.language?.let { Prefs.setAudioLang(this, it) }
+                }
+            }
+        }
+        // Subtítulos
+        val textGroups = groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        if (textGroups.isNotEmpty()) {
+            val subsOff = p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) ||
+                textGroups.none { it.isSelected }
+            labels += (if (subsOff) "✓ " else "    ") + getString(R.string.subs_off)
+            actions += {
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
+                Prefs.setSubLang(this, Prefs.SUBS_OFF)
+            }
+            textGroups.forEach { g ->
+                for (i in 0 until g.length) {
+                    if (!g.isTrackSupported(i)) continue
+                    val f = g.getTrackFormat(i)
+                    val mark = if (!subsOff && g.isTrackSelected(i)) "✓ " else "    "
+                    labels += mark + getString(R.string.track_subs, langName(f.language)) +
+                        (f.label?.let { " ($it)" } ?: "")
+                    actions += {
+                        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                            .build()
+                        f.language?.let { Prefs.setSubLang(this, it) }
+                    }
+                }
+            }
+        }
+
+        if (labels.isEmpty()) {
+            Toast.makeText(this, R.string.no_tracks, Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.tracks_title)
+            .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
+            .show()
+    }
+
+    // ---------- Mando ----------
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (isLive && event.action == KeyEvent.ACTION_DOWN) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> { change(-1); return true }
-                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_UP -> { change(+1); return true }
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_INFO -> {
-                    current?.let { showOverlay(it) }
-                    return true
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            // Botón de menú (☰): idioma y subtítulos
+            if (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_CAPTIONS) {
+                showTracksDialog()
+                return true
+            }
+            if (isLive) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> { change(-1); return true }
+                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_UP -> { change(+1); return true }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_INFO -> {
+                        current?.let { showOverlay(it) }
+                        return true
+                    }
+                }
+            } else if (!playerView.isControllerFullyVisible) {
+                // Con la barra oculta: izquierda/derecha saltan, OK pausa
+                val p = player
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        p?.seekBack(); playerView.showController(); return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        p?.seekForward(); playerView.showController(); return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                        p?.let { it.playWhenReady = !it.playWhenReady }
+                        playerView.showController()
+                        return true
+                    }
                 }
             }
         }

@@ -58,7 +58,7 @@ class SeriesActivity : AppCompatActivity() {
         )
         epAdapter = ItemAdapter(
             R.layout.item_episode,
-            label = { ep -> if (ep.title.isBlank()) getString(R.string.episode, ep.num) else "${ep.num}. ${ep.title}" },
+            label = { ep -> episodeLabel(ep) },
             image = { ep -> ep.image.ifBlank { series.cover } },
             onClick = { _, pos -> play(pos) },
         )
@@ -87,12 +87,38 @@ class SeriesActivity : AppCompatActivity() {
                 }
                 loading.visibility = View.GONE
                 seasonAdapter.items = seasons
-                showSeason(seasons.first())
-                seasonsRv.post { seasonsRv.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
+                // Si ya habías visto algo, abre en el último episodio
+                val lastKey = Progress.seriesLast(this@SeriesActivity, series.id)?.first
+                val last = episodes.firstOrNull { Progress.episodeKey(it.id) == lastKey }
+                if (last != null) {
+                    showSeason(last.season)
+                    val pos = epAdapter.items.indexOf(last)
+                    episodesRv.scrollToPosition(pos)
+                    episodesRv.post { episodesRv.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() }
+                } else {
+                    showSeason(seasons.first())
+                    seasonsRv.post { seasonsRv.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
+                }
             } catch (e: Exception) {
                 loading.text = getString(R.string.load_error, e.message ?: "?")
                 loading.requestFocus()
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Refresca las marcas de visto / a medias
+        if (::epAdapter.isInitialized) epAdapter.notifyItemRangeChanged(0, epAdapter.itemCount)
+    }
+
+    private fun episodeLabel(ep: Episode): String {
+        val name = if (ep.title.isBlank()) getString(R.string.episode, ep.num) else "${ep.num}. ${ep.title}"
+        val p = Progress.get(this, Progress.episodeKey(ep.id)) ?: return name
+        return when {
+            p.finished -> "✓  $name"
+            p.resumable -> "●  $name  (${Progress.format(p.pos)})"
+            else -> name
         }
     }
 
@@ -113,7 +139,12 @@ class SeriesActivity : AppCompatActivity() {
     private fun play(pos: Int) {
         Store.playlist = epAdapter.items.map { ep ->
             val title = if (ep.title.isBlank()) getString(R.string.episode, ep.num) else ep.title
-            PlayItem(title, "${series.name} · T${ep.season} E${ep.num}", url = Xtream.episodeUrl(creds, ep))
+            PlayItem(
+                title, "${series.name} · T${ep.season} E${ep.num}",
+                url = Xtream.episodeUrl(creds, ep),
+                key = Progress.episodeKey(ep.id),
+                seriesId = series.id,
+            )
         }
         startActivity(Intent(this, PlayerActivity::class.java).putExtra("index", pos))
     }

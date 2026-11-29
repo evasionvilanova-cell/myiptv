@@ -34,6 +34,10 @@ data class PlayItem(
     val subtitle: String,
     val liveChannel: Channel? = null,
     val url: String? = null,
+    /** Clave para guardar el progreso (películas y episodios). */
+    val key: String? = null,
+    /** Si es un episodio, la serie a la que pertenece. */
+    val seriesId: Int? = null,
 ) {
     val live: Boolean get() = liveChannel != null
 }
@@ -84,6 +88,12 @@ object Prefs {
 
     fun format(c: Context): String = sp(c).getString("format", "ts") ?: "ts"
     fun setFormat(c: Context, f: String) = sp(c).edit().putString("format", f).apply()
+
+    const val SUBS_OFF = "off"
+    fun audioLang(c: Context): String? = sp(c).getString("audioLang", null)
+    fun setAudioLang(c: Context, l: String) = sp(c).edit().putString("audioLang", l).apply()
+    fun subLang(c: Context): String? = sp(c).getString("subLang", null)
+    fun setSubLang(c: Context, l: String) = sp(c).edit().putString("subLang", l).apply()
 
     fun favorites(c: Context): Set<Int> =
         (sp(c).getStringSet("favs", emptySet()) ?: emptySet()).mapNotNull { it.toIntOrNull() }.toSet()

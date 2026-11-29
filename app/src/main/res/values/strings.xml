@@ -34,4 +34,20 @@
     <string name="cat_other">Otros</string>
     <string name="cat_recent">Novedades</string>
     <string name="empty_section">No hay contenido en esta sección</string>
+    <string name="tab_search">🔍 Buscar</string>
+    <string name="cat_continue">Seguir viendo</string>
+    <string name="resume_from">▶  Seguir viendo (desde %1$s)</string>
+    <string name="start_over">↺  Ver desde el principio</string>
+    <string name="tracks_title">Idioma y subtítulos</string>
+    <string name="track_audio">🔊 Audio: %1$s</string>
+    <string name="track_subs">💬 Subtítulos: %1$s</string>
+    <string name="subs_off">💬 Sin subtítulos</string>
+    <string name="lang_unknown">Desconocido</string>
+    <string name="no_tracks">Este vídeo no tiene otros idiomas ni subtítulos</string>
+    <string name="search_hint">Buscar películas y series…</string>
+    <string name="search_hint_status">Escribe al menos 2 letras</string>
+    <string name="search_none">No se ha encontrado nada</string>
+    <string name="search_count">%1$d resultados</string>
+    <string name="series_tag">%1$s (serie)</string>
+    <string name="menu_hint">☰ Menú: idioma y subtítulos</string>
 </resources>

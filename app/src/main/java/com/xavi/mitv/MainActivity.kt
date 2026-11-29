@@ -25,6 +25,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var loading: TextView
     private lateinit var tabs: Map<Mode, TextView>
     private lateinit var tabSettings: TextView
+    private lateinit var tabSearch: TextView
+    private var progressVersion = -1
     private val rowsAdapter = RowsAdapter()
 
     private var mode = Mode.LIVE
@@ -51,6 +53,8 @@ class MainActivity : AppCompatActivity() {
             Mode.SERIES to findViewById(R.id.tab_series),
         )
         tabSettings = findViewById(R.id.tab_settings)
+        tabSearch = findViewById(R.id.tab_search)
+        tabSearch.setOnClickListener { startActivity(Intent(this, SearchActivity::class.java)) }
 
         tabs.forEach { (m, tv) -> tv.setOnClickListener { switchMode(m) } }
         tabSettings.setOnClickListener {
@@ -67,7 +71,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 val focused = currentFocus
-                if (focused != null && (tabs.values.any { it == focused } || focused == tabSettings)) {
+                if (focused != null && (tabs.values.any { it == focused } || focused == tabSettings || focused == tabSearch)) {
                     finish()
                 } else {
                     rowsRv.scrollToPosition(0)
@@ -85,6 +89,12 @@ class MainActivity : AppCompatActivity() {
         if (newFavs != favs) {
             favs = newFavs
             if (mode == Mode.LIVE && Mode.LIVE in Store.loaded) refreshFavRow()
+        }
+        // Al volver de ver algo, actualiza "Seguir viendo"
+        if (progressVersion != Progress.version) {
+            val changed = progressVersion >= 0
+            progressVersion = Progress.version
+            if (changed && mode != Mode.LIVE && mode in Store.loaded) buildRows()
         }
     }
 
@@ -113,27 +123,7 @@ class MainActivity : AppCompatActivity() {
         loading.text = getString(R.string.loading)
         lifecycleScope.launch {
             try {
-                when (m) {
-                    Mode.LIVE -> {
-                        Store.liveCats = Xtream.categories(creds, "get_live_categories")
-                        Store.channels = Xtream.channels(creds)
-                        Store.liveCatNames.clear()
-                        Store.liveCats.forEach { Store.liveCatNames[it.id] = it.name }
-                    }
-                    Mode.VOD -> {
-                        Store.vodCats = Xtream.categories(creds, "get_vod_categories")
-                        Store.vod = Xtream.vod(creds)
-                        Store.vodCatNames.clear()
-                        Store.vodCats.forEach { Store.vodCatNames[it.id] = it.name }
-                    }
-                    Mode.SERIES -> {
-                        Store.seriesCats = Xtream.categories(creds, "get_series_categories")
-                        Store.series = Xtream.series(creds)
-                        Store.seriesCatNames.clear()
-                        Store.seriesCats.forEach { Store.seriesCatNames[it.id] = it.name }
-                    }
-                }
-                Store.loaded += m
+                Repo.ensure(creds, m)
                 if (mode == m) buildRows()
             } catch (e: Exception) {
                 if (mode == m) {
@@ -159,12 +149,20 @@ class MainActivity : AppCompatActivity() {
                 if (orphans.isNotEmpty()) rows += liveRow("__other", getString(R.string.cat_other), orphans)
             }
             Mode.VOD -> {
+                val cont = Store.vod
+                    .mapNotNull { v -> Progress.get(this, Progress.vodKey(v.id))?.takeIf { it.resumable }?.let { v to it.ts } }
+                    .sortedByDescending { it.second }.map { it.first }.take(RECENT)
+                if (cont.isNotEmpty()) rows += vodRow(getString(R.string.cat_continue), cont)
                 val recent = Store.vod.filter { it.added > 0 }.sortedByDescending { it.added }.take(RECENT)
                 if (recent.isNotEmpty()) rows += vodRow(getString(R.string.cat_recent), recent)
                 val byCat = Store.vod.groupBy { it.categoryId }
                 Store.vodCats.forEach { c -> byCat[c.id]?.let { rows += vodRow(c.name, it) } }
             }
             Mode.SERIES -> {
+                val cont = Store.series
+                    .mapNotNull { s -> Progress.seriesLast(this, s.id)?.let { s to it.second } }
+                    .sortedByDescending { it.second }.map { it.first }.take(RECENT)
+                if (cont.isNotEmpty()) rows += seriesRow(getString(R.string.cat_continue), cont)
                 val recent = Store.series.filter { it.added > 0 }.sortedByDescending { it.added }.take(RECENT)
                 if (recent.isNotEmpty()) rows += seriesRow(getString(R.string.cat_recent), recent)
                 val byCat = Store.series.groupBy { it.categoryId }
@@ -213,7 +211,9 @@ class MainActivity : AppCompatActivity() {
                 setHero(v.name, sub, v.icon)
             },
             onClick = { v, _ ->
-                Store.playlist = listOf(PlayItem(v.name, "", url = Xtream.vodUrl(creds, v)))
+                Store.playlist = listOf(
+                    PlayItem(v.name, "", url = Xtream.vodUrl(creds, v), key = Progress.vodKey(v.id))
+                )
                 startActivity(Intent(this, PlayerActivity::class.java).putExtra("index", 0))
             },
         )
