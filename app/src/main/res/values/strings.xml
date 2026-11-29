@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MiTV</string>
+    <string name="login_subtitle">Datos de tu suscripción IPTV (Xtream)</string>
+    <string name="hint_server">Servidor (ej. http://tv-xxxx.ipf.to)</string>
+    <string name="hint_user">Usuario</string>
+    <string name="hint_pass">Contraseña</string>
+    <string name="login">Entrar</string>
+    <string name="format_label">Formato de vídeo: %1$s</string>
+    <string name="missing_fields">Falta el usuario o la contraseña</string>
+    <string name="connecting">Conectando…</string>
+    <string name="connection_error">Error de conexión: %1$s</string>
+    <string name="wrong_login">Usuario o contraseña incorrectos, o suscripción caducada</string>
+    <string name="loading">Cargando canales…</string>
+    <string name="load_error">No se han podido cargar los canales (%1$s).\nPulsa OK para reintentar</string>
+    <string name="cat_favorites">★ Favoritos</string>
+    <string name="cat_all">Todos los canales</string>
+    <string name="cat_settings">⚙ Ajustes</string>
+    <string name="header">%1$s (%2$d)</string>
+    <string name="hint_keys">OK: ver   ·   Mantén OK: añadir/quitar favorito</string>
+    <string name="fav_added">Añadido a favoritos: %1$s</string>
+    <string name="fav_removed">Quitado de favoritos: %1$s</string>
+    <string name="play_error">No se puede reproducir este canal.\nArriba/abajo para cambiar de canal</string>
+</resources>
