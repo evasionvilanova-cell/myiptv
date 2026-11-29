@@ -53,4 +53,9 @@
     <string name="row_categories">📂 Categorías</string>
     <string name="category_card">%1$s\n%2$d</string>
     <string name="category_hint">Pulsa OK para ver toda la categoría</string>
+    <string name="key_space">Espacio</string>
+    <string name="key_delete">⌫ Borrar</string>
+    <string name="key_clear">✕ Limpiar</string>
+    <string name="search_loading">Cargando películas y series… (la primera vez puede tardar)</string>
+    <string name="search_ready">Busca entre %1$d películas y %2$d series</string>
 </resources>

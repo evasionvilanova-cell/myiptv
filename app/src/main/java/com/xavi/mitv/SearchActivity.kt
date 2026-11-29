@@ -1,13 +1,7 @@
 package com.xavi.mitv
 
-import android.content.Context
-import android.content.Intent
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
+import android.view.KeyEvent
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -20,26 +14,58 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.Normalizer
 
-/** Buscador de películas y series. */
+/** Buscador estilo Netflix: teclado propio en pantalla (mando) + resultados a la derecha. */
 class SearchActivity : AppCompatActivity() {
 
     private lateinit var creds: Creds
-    private lateinit var query: EditText
+    private lateinit var queryView: TextView
     private lateinit var status: TextView
+    private lateinit var keysRv: RecyclerView
     private lateinit var results: RecyclerView
     private lateinit var adapter: ItemAdapter<Any>
     private var searchJob: Job? = null
     private var ready = false
+    private var query = ""
+
+    // Índices normalizados (sin acentos, minúsculas) para buscar rápido
+    private var vodIndex: List<Pair<String, Vod>> = emptyList()
+    private var seriesIndex: List<Pair<String, Series>> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         creds = Prefs.creds(this) ?: run { finish(); return }
         setContentView(R.layout.activity_search)
 
-        query = findViewById(R.id.query)
+        queryView = findViewById(R.id.query)
         status = findViewById(R.id.status)
+        keysRv = findViewById(R.id.keys)
         results = findViewById(R.id.results)
 
+        // ----- Teclado -----
+        val letters = "ABCDEFGHIJKLMNÑOPQRSTUVWXYZ1234567890".map { it.toString() }
+        val keys = letters + listOf(KEY_SPACE, KEY_DEL, KEY_CLEAR)
+        val keyAdapter = ItemAdapter<String>(
+            R.layout.key_button,
+            label = {
+                when (it) {
+                    KEY_SPACE -> getString(R.string.key_space)
+                    KEY_DEL -> getString(R.string.key_delete)
+                    KEY_CLEAR -> getString(R.string.key_clear)
+                    else -> it
+                }
+            },
+            onClick = { k, _ -> press(k) },
+        )
+        keyAdapter.items = keys
+        val glm = GridLayoutManager(this, KEY_COLUMNS)
+        glm.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+            override fun getSpanSize(position: Int): Int =
+                if (keys[position].length > 1) KEY_COLUMNS / 3 else 1
+        }
+        keysRv.layoutManager = glm
+        keysRv.adapter = keyAdapter
+
+        // ----- Resultados -----
         adapter = ItemAdapter(
             R.layout.card_poster,
             label = {
@@ -57,37 +83,61 @@ class SearchActivity : AppCompatActivity() {
                 }
             },
             zoom = true,
-            onClick = { item, _ -> open(item) },
+            onClick = { item, _ ->
+                when (item) {
+                    is Vod -> Nav.playVod(this, creds, item)
+                    is Series -> Nav.openSeries(this, item)
+                }
+            },
         )
-        results.layoutManager = GridLayoutManager(this, 7)
+        results.layoutManager = GridLayoutManager(this, 4)
         results.adapter = adapter
 
-        query.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) = scheduleSearch()
-        })
-        query.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
-                hideKeyboard()
-                results.post { results.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
-                true
-            } else false
-        }
-
-        status.text = getString(R.string.loading)
+        updateQueryView()
+        status.text = getString(R.string.search_loading)
         lifecycleScope.launch {
             try {
                 Repo.ensure(creds, Mode.VOD)
                 Repo.ensure(creds, Mode.SERIES)
+                withContext(Dispatchers.Default) {
+                    vodIndex = Store.vod.map { normalize(it.name) to it }
+                    seriesIndex = Store.series.map { normalize(it.name) to it }
+                }
                 ready = true
-                status.text = getString(R.string.search_hint_status)
-                scheduleSearch()
+                scheduleSearch(0)
             } catch (e: Exception) {
                 status.text = getString(R.string.load_error, e.message ?: "?")
             }
         }
-        query.requestFocus()
+        keysRv.post { keysRv.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
+    }
+
+    private fun press(k: String) {
+        query = when (k) {
+            KEY_SPACE -> if (query.isEmpty() || query.endsWith(" ")) query else "$query "
+            KEY_DEL -> query.dropLast(1)
+            KEY_CLEAR -> ""
+            else -> query + k
+        }
+        updateQueryView()
+        scheduleSearch()
+    }
+
+    /** También se puede escribir con un teclado físico o desde la app del móvil. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_DEL) { press(KEY_DEL); return true }
+        val c = event.unicodeChar
+        if (c != 0 && !Character.isISOControl(c)) {
+            val ch = c.toChar()
+            press(if (ch == ' ') KEY_SPACE else ch.uppercaseChar().toString())
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun updateQueryView() {
+        queryView.text = if (query.isEmpty()) getString(R.string.search_hint) else "$query▏"
+        queryView.alpha = if (query.isEmpty()) 0.5f else 1f
     }
 
     private fun normalize(s: String): String =
@@ -95,46 +145,34 @@ class SearchActivity : AppCompatActivity() {
             .replace(Regex("\\p{Mn}+"), "")
             .lowercase()
 
-    private fun scheduleSearch() {
+    private fun scheduleSearch(delayMs: Long = 250) {
         if (!ready) return
         searchJob?.cancel()
         searchJob = lifecycleScope.launch {
-            delay(300)
-            val q = normalize(query.text.toString().trim())
+            delay(delayMs)
+            val q = normalize(query.trim())
             if (q.length < 2) {
                 adapter.items = emptyList()
-                status.text = getString(R.string.search_hint_status)
+                status.text = getString(R.string.search_ready, Store.vod.size, Store.series.size)
                 return@launch
             }
             val words = q.split(" ").filter { it.isNotBlank() }
-            val found = withContext(Dispatchers.Default) {
-                val vods = Store.vod.filter { v -> normalize(v.name).let { n -> words.all { it in n } } }
-                val series = Store.series.filter { s -> normalize(s.name).let { n -> words.all { it in n } } }
-                (series + vods).take(300)
+            val found: List<Any> = withContext(Dispatchers.Default) {
+                val s = seriesIndex.filter { (n, _) -> words.all { it in n } }.map { it.second }
+                val v = vodIndex.filter { (n, _) -> words.all { it in n } }.map { it.second }
+                (s + v).take(300)
             }
             adapter.items = found
+            results.scrollToPosition(0)
             status.text = if (found.isEmpty()) getString(R.string.search_none)
             else getString(R.string.search_count, found.size)
         }
     }
 
-    private fun open(item: Any) {
-        when (item) {
-            is Vod -> {
-                Store.playlist = listOf(
-                    PlayItem(item.name, "", url = Xtream.vodUrl(creds, item), key = Progress.vodKey(item.id))
-                )
-                startActivity(Intent(this, PlayerActivity::class.java).putExtra("index", 0))
-            }
-            is Series -> {
-                Store.currentSeries = item
-                startActivity(Intent(this, SeriesActivity::class.java))
-            }
-        }
-    }
-
-    private fun hideKeyboard() {
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.hideSoftInputFromWindow(query.windowToken, 0)
+    companion object {
+        const val KEY_COLUMNS = 6
+        const val KEY_SPACE = "__space"
+        const val KEY_DEL = "__del"
+        const val KEY_CLEAR = "__clear"
     }
 }
