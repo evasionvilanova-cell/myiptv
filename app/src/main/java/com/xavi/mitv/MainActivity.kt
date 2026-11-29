@@ -3,32 +3,31 @@ package com.xavi.mitv
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import coil.load
 import kotlinx.coroutines.launch
 
+/** Pantalla principal estilo Netflix: pestañas arriba, destacado y filas por categoría. */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var creds: Creds
-    private lateinit var categoriesRv: RecyclerView
-    private lateinit var listRv: RecyclerView
-    private lateinit var gridRv: RecyclerView
-    private lateinit var header: TextView
-    private lateinit var hint: TextView
+    private lateinit var rowsRv: RecyclerView
+    private lateinit var heroImage: ImageView
+    private lateinit var heroTitle: TextView
+    private lateinit var heroSub: TextView
     private lateinit var loading: TextView
-
-    private lateinit var catAdapter: ItemAdapter<Category>
-    private lateinit var liveAdapter: ItemAdapter<Channel>
-    private lateinit var vodAdapter: ItemAdapter<Vod>
-    private lateinit var seriesAdapter: ItemAdapter<Series>
+    private lateinit var tabs: Map<Mode, TextView>
+    private lateinit var tabSettings: TextView
+    private val rowsAdapter = RowsAdapter()
 
     private var mode = Mode.LIVE
-    private var currentCat: Category? = null
     private var favs: Set<Int> = emptySet()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,103 +40,75 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         favs = Prefs.favorites(this)
 
-        categoriesRv = findViewById(R.id.categories)
-        listRv = findViewById(R.id.list)
-        gridRv = findViewById(R.id.grid)
-        header = findViewById(R.id.header)
-        hint = findViewById(R.id.hint)
+        rowsRv = findViewById(R.id.rows)
+        heroImage = findViewById(R.id.hero_image)
+        heroTitle = findViewById(R.id.hero_title)
+        heroSub = findViewById(R.id.hero_sub)
         loading = findViewById(R.id.loading)
-
-        catAdapter = ItemAdapter(
-            R.layout.item_row,
-            label = { it.name },
-            onFocus = { if (!it.id.startsWith(MODE_PREFIX) && it.id != SETTINGS) showCategory(it) },
-            onClick = { cat, _ ->
-                when {
-                    cat.id == SETTINGS ->
-                        startActivity(Intent(this, LoginActivity::class.java).putExtra("edit", true))
-                    cat.id.startsWith(MODE_PREFIX) ->
-                        switchMode(Mode.valueOf(cat.id.removePrefix(MODE_PREFIX)))
-                    else -> {
-                        showCategory(cat)
-                        focusContent()
-                    }
-                }
-            },
+        tabs = mapOf(
+            Mode.LIVE to findViewById(R.id.tab_live),
+            Mode.VOD to findViewById(R.id.tab_vod),
+            Mode.SERIES to findViewById(R.id.tab_series),
         )
+        tabSettings = findViewById(R.id.tab_settings)
 
-        liveAdapter = ItemAdapter(
-            R.layout.item_channel,
-            label = { (if (it.id in favs) "★ " else "") + "${it.num}   ${it.name}" },
-            image = { it.icon },
-            onClick = { _, pos -> playLive(pos) },
-            onLongClick = { ch, pos ->
-                val added = Prefs.toggleFavorite(this, ch.id)
-                favs = Prefs.favorites(this)
-                Toast.makeText(
-                    this,
-                    if (added) getString(R.string.fav_added, ch.name) else getString(R.string.fav_removed, ch.name),
-                    Toast.LENGTH_SHORT,
-                ).show()
-                if (currentCat?.id == FAV) currentCat?.let { showCategory(it, force = true) }
-                else liveAdapter.notifyItemChanged(pos)
-            },
-        )
+        tabs.forEach { (m, tv) -> tv.setOnClickListener { switchMode(m) } }
+        tabSettings.setOnClickListener {
+            startActivity(Intent(this, LoginActivity::class.java).putExtra("edit", true))
+        }
 
-        vodAdapter = ItemAdapter(
-            R.layout.item_poster,
-            label = { it.name },
-            image = { it.icon },
-            onClick = { v, _ ->
-                Store.playlist = listOf(PlayItem(v.name, "", url = Xtream.vodUrl(creds, v)))
-                startActivity(Intent(this, PlayerActivity::class.java).putExtra("index", 0))
-            },
-        )
-
-        seriesAdapter = ItemAdapter(
-            R.layout.item_poster,
-            label = { it.name },
-            image = { it.cover },
-            onClick = { s, _ ->
-                Store.currentSeries = s
-                startActivity(Intent(this, SeriesActivity::class.java))
-            },
-        )
-
-        categoriesRv.layoutManager = LinearLayoutManager(this)
-        categoriesRv.adapter = catAdapter
-        listRv.layoutManager = LinearLayoutManager(this)
-        listRv.adapter = liveAdapter
-        gridRv.layoutManager = GridLayoutManager(this, GRID_COLUMNS)
-        gridRv.adapter = vodAdapter
+        rowsRv.layoutManager = LinearLayoutManager(this)
+        rowsRv.adapter = rowsAdapter
+        rowsRv.setItemViewCacheSize(4)
 
         loading.setOnClickListener { loadMode(mode) }
+
+        // "Atrás" desde las filas vuelve a las pestañas; desde las pestañas sale de la app
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val focused = currentFocus
+                if (focused != null && (tabs.values.any { it == focused } || focused == tabSettings)) {
+                    finish()
+                } else {
+                    rowsRv.scrollToPosition(0)
+                    tabs[mode]?.requestFocus()
+                }
+            }
+        })
+
         loadMode(Mode.LIVE)
     }
 
     override fun onResume() {
         super.onResume()
-        if (!::liveAdapter.isInitialized) return
         val newFavs = Prefs.favorites(this)
         if (newFavs != favs) {
             favs = newFavs
-            if (mode == Mode.LIVE && currentCat?.id == FAV) currentCat?.let { showCategory(it, force = true) }
-            else liveAdapter.notifyItemRangeChanged(0, liveAdapter.itemCount)
+            if (mode == Mode.LIVE && Mode.LIVE in Store.loaded) refreshFavRow()
         }
     }
 
     private fun switchMode(m: Mode) {
-        if (m == mode && m in Store.loaded) return
+        if (m == mode && m in Store.loaded && rowsAdapter.itemCount > 0) {
+            focusFirstCard()
+            return
+        }
         mode = m
-        currentCat = null
         loadMode(m)
     }
 
+    private fun updateTabs() {
+        tabs.forEach { (m, tv) -> tv.isSelected = m == mode }
+    }
+
     private fun loadMode(m: Mode) {
+        updateTabs()
         if (m in Store.loaded) {
-            buildCategories()
+            buildRows()
             return
         }
+        rowsAdapter.rows = mutableListOf()
+        setHero("", "", null)
         loading.visibility = View.VISIBLE
         loading.text = getString(R.string.loading)
         lifecycleScope.launch {
@@ -152,14 +123,18 @@ class MainActivity : AppCompatActivity() {
                     Mode.VOD -> {
                         Store.vodCats = Xtream.categories(creds, "get_vod_categories")
                         Store.vod = Xtream.vod(creds)
+                        Store.vodCatNames.clear()
+                        Store.vodCats.forEach { Store.vodCatNames[it.id] = it.name }
                     }
                     Mode.SERIES -> {
                         Store.seriesCats = Xtream.categories(creds, "get_series_categories")
                         Store.series = Xtream.series(creds)
+                        Store.seriesCatNames.clear()
+                        Store.seriesCats.forEach { Store.seriesCatNames[it.id] = it.name }
                     }
                 }
                 Store.loaded += m
-                if (mode == m) buildCategories()
+                if (mode == m) buildRows()
             } catch (e: Exception) {
                 if (mode == m) {
                     loading.text = getString(R.string.load_error, e.message ?: "?")
@@ -169,101 +144,184 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun modeName(m: Mode) = getString(
-        when (m) {
-            Mode.LIVE -> R.string.mode_live
-            Mode.VOD -> R.string.mode_vod
-            Mode.SERIES -> R.string.mode_series
-        }
-    )
+    // ---------- Filas ----------
 
-    private fun buildCategories() {
+    private fun buildRows() {
         loading.visibility = View.GONE
-        val (cats, used) = when (mode) {
-            Mode.LIVE -> Store.liveCats to Store.channels.map { it.categoryId }.toHashSet()
-            Mode.VOD -> Store.vodCats to Store.vod.map { it.categoryId }.toHashSet()
-            Mode.SERIES -> Store.seriesCats to Store.series.map { it.categoryId }.toHashSet()
-        }
-
-        val list = Mode.values().map {
-            Category(MODE_PREFIX + it.name, (if (it == mode) "▶  " else "     ") + modeName(it))
-        }.toMutableList()
-        val favIndex = list.size
-        if (mode == Mode.LIVE) list += Category(FAV, getString(R.string.cat_favorites))
-        val allIndex = list.size
-        list += Category(ALL, getString(R.string.cat_all))
-        list += cats.filter { it.id in used }
-        list += Category(SETTINGS, getString(R.string.cat_settings))
-        catAdapter.items = list
-
-        if (mode == Mode.LIVE) {
-            listRv.visibility = View.VISIBLE
-            gridRv.visibility = View.GONE
-            hint.text = getString(R.string.hint_live)
-        } else {
-            listRv.visibility = View.GONE
-            gridRv.visibility = View.VISIBLE
-            gridRv.adapter = if (mode == Mode.VOD) vodAdapter else seriesAdapter
-            hint.text = getString(R.string.hint_vod)
-        }
-
-        val start = if (mode == Mode.LIVE && favs.isNotEmpty()) favIndex else allIndex
-        showCategory(list[start], force = true)
-        categoriesRv.scrollToPosition(start)
-        categoriesRv.post {
-            categoriesRv.findViewHolderForAdapterPosition(start)?.itemView?.requestFocus()
-        }
-    }
-
-    private fun showCategory(cat: Category, force: Boolean = false) {
-        if (!force && cat.id == currentCat?.id) return
-        currentCat = cat
-        val count = when (mode) {
+        val rows = mutableListOf<RowData>()
+        when (mode) {
             Mode.LIVE -> {
-                val l = when (cat.id) {
-                    FAV -> Store.channels.filter { it.id in favs }
-                    ALL -> Store.channels
-                    else -> Store.channels.filter { it.categoryId == cat.id }
-                }
-                liveAdapter.items = l
-                listRv.scrollToPosition(0)
-                l.size
+                val fav = Store.channels.filter { it.id in favs }
+                if (fav.isNotEmpty()) rows += liveRow(FAV_KEY, getString(R.string.cat_favorites), fav)
+                val byCat = Store.channels.groupBy { it.categoryId }
+                Store.liveCats.forEach { c -> byCat[c.id]?.let { rows += liveRow(c.id, c.name, it) } }
+                val orphans = Store.channels.filter { it.categoryId !in Store.liveCatNames }
+                if (orphans.isNotEmpty()) rows += liveRow("__other", getString(R.string.cat_other), orphans)
             }
             Mode.VOD -> {
-                val l = if (cat.id == ALL) Store.vod else Store.vod.filter { it.categoryId == cat.id }
-                vodAdapter.items = l
-                gridRv.scrollToPosition(0)
-                l.size
+                val recent = Store.vod.filter { it.added > 0 }.sortedByDescending { it.added }.take(RECENT)
+                if (recent.isNotEmpty()) rows += vodRow(getString(R.string.cat_recent), recent)
+                val byCat = Store.vod.groupBy { it.categoryId }
+                Store.vodCats.forEach { c -> byCat[c.id]?.let { rows += vodRow(c.name, it) } }
             }
             Mode.SERIES -> {
-                val l = if (cat.id == ALL) Store.series else Store.series.filter { it.categoryId == cat.id }
-                seriesAdapter.items = l
-                gridRv.scrollToPosition(0)
-                l.size
+                val recent = Store.series.filter { it.added > 0 }.sortedByDescending { it.added }.take(RECENT)
+                if (recent.isNotEmpty()) rows += seriesRow(getString(R.string.cat_recent), recent)
+                val byCat = Store.series.groupBy { it.categoryId }
+                Store.seriesCats.forEach { c -> byCat[c.id]?.let { rows += seriesRow(c.name, it) } }
             }
         }
-        header.text = getString(R.string.header, cat.name, count)
+        rowsAdapter.rows = rows
+        rowsRv.scrollToPosition(0)
+
+        if (rows.isEmpty()) {
+            loading.visibility = View.VISIBLE
+            loading.text = getString(R.string.empty_section)
+            setHero("", "", null)
+            tabs[mode]?.requestFocus()
+        } else {
+            focusFirstCard()
+        }
     }
 
-    private fun focusContent() {
-        val rv = if (mode == Mode.LIVE) listRv else gridRv
-        if ((rv.adapter?.itemCount ?: 0) == 0) return
-        rv.scrollToPosition(0)
-        rv.post { rv.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
+    private fun liveRow(key: String, title: String, list: List<Channel>): RowData {
+        lateinit var adapter: ItemAdapter<Channel>
+        adapter = ItemAdapter(
+            R.layout.card_live,
+            label = { (if (it.id in favs) "★ " else "") + it.name },
+            image = { it.icon },
+            zoom = true,
+            onFocus = { ch ->
+                setHero(ch.name, "${ch.num} · ${Store.liveCatNames[ch.categoryId].orEmpty()}", ch.icon, logo = true)
+            },
+            onClick = { _, pos -> playLive(adapter.items, pos) },
+            onLongClick = { ch, pos -> toggleFav(ch, adapter, pos) },
+        )
+        adapter.items = list
+        return RowData(key, title, adapter)
     }
 
-    private fun playLive(pos: Int) {
-        Store.playlist = liveAdapter.items.map {
+    private fun vodRow(title: String, list: List<Vod>): RowData {
+        val adapter = ItemAdapter<Vod>(
+            R.layout.card_poster,
+            label = { it.name },
+            image = { it.icon },
+            zoom = true,
+            onFocus = { v ->
+                val sub = listOf(Store.vodCatNames[v.categoryId].orEmpty(), ratingText(v.rating))
+                    .filter { it.isNotBlank() }.joinToString(" · ")
+                setHero(v.name, sub, v.icon)
+            },
+            onClick = { v, _ ->
+                Store.playlist = listOf(PlayItem(v.name, "", url = Xtream.vodUrl(creds, v)))
+                startActivity(Intent(this, PlayerActivity::class.java).putExtra("index", 0))
+            },
+        )
+        adapter.items = list
+        return RowData(title, title, adapter)
+    }
+
+    private fun seriesRow(title: String, list: List<Series>): RowData {
+        val adapter = ItemAdapter<Series>(
+            R.layout.card_poster,
+            label = { it.name },
+            image = { it.cover },
+            zoom = true,
+            onFocus = { s ->
+                val sub = listOf(s.genre, ratingText(s.rating)).filter { it.isNotBlank() }.joinToString(" · ")
+                setHero(s.name, if (s.plot.isNotBlank()) "$sub\n${s.plot}".trim() else sub, s.cover)
+            },
+            onClick = { s, _ ->
+                Store.currentSeries = s
+                startActivity(Intent(this, SeriesActivity::class.java))
+            },
+        )
+        adapter.items = list
+        return RowData(title, title, adapter)
+    }
+
+    private fun ratingText(r: String): String {
+        val v = r.toDoubleOrNull() ?: return ""
+        return if (v > 0) "★ %.1f".format(v) else ""
+    }
+
+    // ---------- Destacado (hero) ----------
+
+    private var heroUrl: String? = null
+
+    private fun setHero(title: String, sub: String, image: String?, logo: Boolean = false) {
+        heroTitle.text = title
+        heroSub.text = sub
+        val url = image?.takeIf { it.isNotBlank() }
+        if (url == heroUrl) return
+        heroUrl = url
+        if (url == null) {
+            heroImage.setImageDrawable(null)
+            return
+        }
+        if (logo) {
+            heroImage.scaleType = ImageView.ScaleType.FIT_CENTER
+            heroImage.setPadding(80, 40, 80, 40)
+        } else {
+            heroImage.scaleType = ImageView.ScaleType.CENTER_CROP
+            heroImage.setPadding(0, 0, 0, 0)
+        }
+        heroImage.load(url) { crossfade(200) }
+    }
+
+    // ---------- Acciones ----------
+
+    private fun playLive(list: List<Channel>, pos: Int) {
+        Store.playlist = list.map {
             PlayItem("${it.num}   ${it.name}", Store.liveCatNames[it.categoryId].orEmpty(), liveChannel = it)
         }
         startActivity(Intent(this, PlayerActivity::class.java).putExtra("index", pos))
     }
 
+    private fun toggleFav(ch: Channel, adapter: ItemAdapter<Channel>, pos: Int) {
+        val added = Prefs.toggleFavorite(this, ch.id)
+        favs = Prefs.favorites(this)
+        Toast.makeText(
+            this,
+            if (added) getString(R.string.fav_added, ch.name) else getString(R.string.fav_removed, ch.name),
+            Toast.LENGTH_SHORT,
+        ).show()
+        adapter.notifyItemChanged(pos)
+        refreshFavRow()
+    }
+
+    /** Actualiza solo la fila de favoritos, sin perder el foco. */
+    private fun refreshFavRow() {
+        val rows = rowsAdapter.rows
+        val fav = Store.channels.filter { it.id in favs }
+        val idx = rows.indexOfFirst { it.key == FAV_KEY }
+        when {
+            idx >= 0 && fav.isEmpty() -> {
+                rows.removeAt(idx); rowsAdapter.notifyItemRemoved(idx)
+            }
+            idx >= 0 -> {
+                @Suppress("UNCHECKED_CAST")
+                (rows[idx].adapter as ItemAdapter<Channel>).items = fav
+                rowsAdapter.notifyItemChanged(idx)
+            }
+            fav.isNotEmpty() -> {
+                rows.add(0, liveRow(FAV_KEY, getString(R.string.cat_favorites), fav))
+                rowsAdapter.notifyItemInserted(0)
+            }
+        }
+    }
+
+    private fun focusFirstCard(attempt: Int = 0) {
+        rowsRv.post {
+            val row = rowsRv.findViewHolderForAdapterPosition(0) as? RowsAdapter.VH
+            val card = row?.list?.findViewHolderForAdapterPosition(0)?.itemView
+            if (card != null) card.requestFocus()
+            else if (attempt < 5) focusFirstCard(attempt + 1)
+        }
+    }
+
     companion object {
-        const val MODE_PREFIX = "__mode_"
-        const val FAV = "__fav"
-        const val ALL = "__all"
-        const val SETTINGS = "__settings"
-        const val GRID_COLUMNS = 5
+        const val FAV_KEY = "__fav"
+        const val RECENT = 30
     }
 }

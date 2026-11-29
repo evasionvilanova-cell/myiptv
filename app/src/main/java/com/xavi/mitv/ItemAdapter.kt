@@ -19,6 +19,7 @@ class ItemAdapter<T>(
     private val onFocus: (T) -> Unit = {},
     private val onClick: (T, Int) -> Unit,
     private val onLongClick: ((T, Int) -> Unit)? = null,
+    private val zoom: Boolean = false,
 ) : RecyclerView.Adapter<ItemAdapter.VH>() {
 
     var items: List<T> = emptyList()
@@ -37,6 +38,9 @@ class ItemAdapter<T>(
         VH(LayoutInflater.from(parent.context).inflate(layout, parent, false))
 
     override fun getItemCount(): Int = items.size
+
+    // El tipo de vista es el layout: así las filas pueden compartir el pool sin mezclar tarjetas
+    override fun getItemViewType(position: Int): Int = layout
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = items[position]
@@ -73,6 +77,11 @@ class ItemAdapter<T>(
         }
         v.setOnFocusChangeListener { _, hasFocus ->
             val p = holder.bindingAdapterPosition
+            if (zoom) {
+                val scale = if (hasFocus) 1.1f else 1f
+                v.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
+                v.elevation = if (hasFocus) 8f else 0f
+            }
             if (hasFocus && p != RecyclerView.NO_POSITION) onFocus(items[p])
         }
     }

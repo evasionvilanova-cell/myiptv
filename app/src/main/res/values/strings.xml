@@ -30,4 +30,8 @@
     <string name="fav_added">Añadido a favoritos: %1$s</string>
     <string name="fav_removed">Quitado de favoritos: %1$s</string>
     <string name="play_error">No se puede reproducir este canal.\nArriba/abajo para cambiar de canal</string>
+    <string name="row_title">%1$s  ·  %2$d</string>
+    <string name="cat_other">Otros</string>
+    <string name="cat_recent">Novedades</string>
+    <string name="empty_section">No hay contenido en esta sección</string>
 </resources>

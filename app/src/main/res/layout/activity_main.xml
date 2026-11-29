@@ -1,88 +1,134 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="horizontal"
-    android:padding="24dp">
+    android:background="@color/bg"
+    android:clipChildren="false">
 
-    <LinearLayout
-        android:layout_width="260dp"
-        android:layout_height="match_parent"
-        android:background="@color/panel"
-        android:orientation="vertical"
-        android:padding="12dp">
+    <!-- Imagen destacada (arriba a la derecha) con degradados -->
+    <FrameLayout
+        android:layout_width="560dp"
+        android:layout_height="300dp"
+        android:layout_gravity="top|end">
 
         <ImageView
-            android:layout_width="140dp"
-            android:layout_height="56dp"
-            android:layout_marginBottom="8dp"
-            android:contentDescription="@string/app_name"
-            android:scaleType="fitStart"
-            android:src="@drawable/logo" />
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/categories"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-    </LinearLayout>
-
-    <FrameLayout
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_marginStart="24dp"
-        android:layout_weight="1">
-
-        <LinearLayout
+            android:id="@+id/hero_image"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:orientation="vertical">
+            android:contentDescription="@null"
+            android:scaleType="centerCrop" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/hero_fade_left" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/hero_fade_bottom" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:orientation="vertical">
+
+        <!-- Barra superior: logo + pestañas -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="44dp"
+            android:paddingTop="16dp"
+            android:paddingEnd="44dp">
+
+            <ImageView
+                android:layout_width="106dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="24dp"
+                android:contentDescription="@string/app_name"
+                android:src="@drawable/logo" />
 
             <TextView
-                android:id="@+id/header"
-                android:layout_width="wrap_content"
+                android:id="@+id/tab_live"
+                style="@style/Tab"
+                android:text="@string/mode_live" />
+
+            <TextView
+                android:id="@+id/tab_vod"
+                style="@style/Tab"
+                android:text="@string/mode_vod" />
+
+            <TextView
+                android:id="@+id/tab_series"
+                style="@style/Tab"
+                android:text="@string/mode_series" />
+
+            <TextView
+                android:id="@+id/tab_settings"
+                style="@style/Tab"
+                android:text="@string/cat_settings" />
+        </LinearLayout>
+
+        <!-- Texto del destacado -->
+        <LinearLayout
+            android:layout_width="460dp"
+            android:layout_height="150dp"
+            android:layout_marginStart="48dp"
+            android:gravity="bottom"
+            android:orientation="vertical"
+            android:paddingBottom="12dp">
+
+            <TextView
+                android:id="@+id/hero_title"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:shadowColor="#000000"
+                android:shadowRadius="6"
                 android:textColor="@color/text"
-                android:textSize="24sp"
+                android:textSize="30sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/hint"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                android:textColor="@color/muted"
-                android:textSize="14sp" />
-
-            <FrameLayout
+                android:id="@+id/hero_sub"
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1">
-
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/list"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent" />
-
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/grid"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:visibility="gone" />
-            </FrameLayout>
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:maxLines="3"
+                android:shadowColor="#000000"
+                android:shadowRadius="4"
+                android:textColor="#D0D7DE"
+                android:textSize="14sp" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/loading"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:background="@drawable/item_bg"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:padding="16dp"
-            android:textColor="@color/text"
-            android:textSize="20sp" />
-    </FrameLayout>
-</LinearLayout>
+        <!-- Filas por categoría -->
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rows"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:paddingBottom="40dp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/loading"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/item_bg"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:padding="16dp"
+        android:textColor="@color/text"
+        android:textSize="20sp"
+        android:visibility="gone" />
+</FrameLayout>

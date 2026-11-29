@@ -14,8 +14,14 @@ enum class Mode { LIVE, VOD, SERIES }
 data class Creds(val server: String, val user: String, val pass: String)
 data class Category(val id: String, val name: String)
 data class Channel(val id: Int, val num: Int, val name: String, val categoryId: String, val icon: String)
-data class Vod(val id: Int, val name: String, val categoryId: String, val icon: String, val ext: String)
-data class Series(val id: Int, val name: String, val categoryId: String, val cover: String, val plot: String)
+data class Vod(
+    val id: Int, val name: String, val categoryId: String, val icon: String, val ext: String,
+    val added: Long = 0, val rating: String = "",
+)
+data class Series(
+    val id: Int, val name: String, val categoryId: String, val cover: String, val plot: String,
+    val added: Long = 0, val rating: String = "", val genre: String = "",
+)
 data class Episode(
     val id: String, val season: Int, val num: Int, val title: String,
     val ext: String, val image: String, val plot: String,
@@ -41,6 +47,8 @@ object Store {
     var vodCats: List<Category> = emptyList()
     var seriesCats: List<Category> = emptyList()
     val liveCatNames = HashMap<String, String>()
+    val vodCatNames = HashMap<String, String>()
+    val seriesCatNames = HashMap<String, String>()
     val loaded = mutableSetOf<Mode>()
 
     var playlist: List<PlayItem> = emptyList()
@@ -49,7 +57,7 @@ object Store {
     fun reset() {
         channels = emptyList(); vod = emptyList(); series = emptyList()
         liveCats = emptyList(); vodCats = emptyList(); seriesCats = emptyList()
-        liveCatNames.clear(); loaded.clear()
+        liveCatNames.clear(); vodCatNames.clear(); seriesCatNames.clear(); loaded.clear()
         playlist = emptyList(); currentSeries = null
     }
 }
@@ -159,6 +167,7 @@ object Xtream {
             else Vod(
                 id, o.str("name"), o.str("category_id"), o.str("stream_icon"),
                 o.str("container_extension").ifBlank { "mp4" },
+                o.str("added").toLongOrNull() ?: 0, o.str("rating"),
             )
         }
 
@@ -166,7 +175,10 @@ object Xtream {
         parseArray(get(api(c, "get_series"))) { o, _ ->
             val id = o.optInt("series_id", -1)
             if (id < 0) null
-            else Series(id, o.str("name"), o.str("category_id"), o.str("cover"), o.str("plot"))
+            else Series(
+                id, o.str("name"), o.str("category_id"), o.str("cover"), o.str("plot"),
+                o.str("last_modified").toLongOrNull() ?: 0, o.str("rating"), o.str("genre"),
+            )
         }
 
     suspend fun seriesInfo(c: Creds, seriesId: Int): SeriesInfo {
