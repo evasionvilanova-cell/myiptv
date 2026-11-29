@@ -181,8 +181,6 @@ class PlayerActivity : AppCompatActivity() {
                     uaIndex++
                     http?.setUserAgent(userAgents[uaIndex])
                     triedAltFormat = false
-        uaIndex = userAgents.indexOf(Prefs.userAgent(this)).coerceAtLeast(0)
-        http?.setUserAgent(userAgents[uaIndex])
                     play(Prefs.format(this@PlayerActivity), if (isLive) 0L else p.currentPosition)
                 } else {
                     errorText.text = getString(if (isLive) R.string.play_error else R.string.play_error_vod) +
@@ -238,6 +236,8 @@ class PlayerActivity : AppCompatActivity() {
         saveProgress()
         index = if (isLive) (index + delta).mod(size) else (index + delta).coerceIn(0, size - 1)
         triedAltFormat = false
+        uaIndex = userAgents.indexOf(Prefs.userAgent(this)).coerceAtLeast(0)
+        http?.setUserAgent(userAgents[uaIndex])
         resumePositionMs = 0L
         errorText.visibility = View.GONE
         play(Prefs.format(this))
