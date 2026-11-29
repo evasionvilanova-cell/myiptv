@@ -32,6 +32,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var playerView: PlayerView
     private lateinit var overlay: TextView
     private lateinit var errorText: TextView
+    private lateinit var tracksBtn: TextView
 
     private var index = 0
     private var triedAltFormat = false
@@ -58,6 +59,8 @@ class PlayerActivity : AppCompatActivity() {
         playerView = findViewById(R.id.player)
         overlay = findViewById(R.id.overlay)
         errorText = findViewById(R.id.error)
+        tracksBtn = findViewById(R.id.tracks_btn)
+        tracksBtn.setOnClickListener { showTracksDialog() }
         index = intent.getIntExtra("index", 0).coerceIn(0, Store.playlist.size - 1)
 
         if (!isLive) {
@@ -69,6 +72,10 @@ class PlayerActivity : AppCompatActivity() {
             playerView.setShowPreviousButton(false)
             playerView.isFocusable = true
             playerView.requestFocus()
+            // Botón "Idioma y subtítulos" visible junto a la barra de progreso
+            playerView.setControllerVisibilityListener(
+                PlayerView.ControllerVisibilityListener { v -> tracksBtn.visibility = v }
+            )
         }
     }
 
@@ -302,6 +309,12 @@ class PlayerActivity : AppCompatActivity() {
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
                         p?.seekBack(); playerView.showController(); return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        playerView.showController()
+                        tracksBtn.visibility = View.VISIBLE
+                        tracksBtn.requestFocus()
+                        return true
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
                         p?.seekForward(); playerView.showController(); return true
