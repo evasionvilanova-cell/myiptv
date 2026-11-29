@@ -143,6 +143,7 @@ class MainActivity : AppCompatActivity() {
             Mode.LIVE -> {
                 val fav = Store.channels.filter { it.id in favs }
                 if (fav.isNotEmpty()) rows += liveRow(FAV_KEY, getString(R.string.cat_favorites), fav)
+                rows += categoriesRow()
                 val byCat = Store.channels.groupBy { it.categoryId }
                 Store.liveCats.forEach { c -> byCat[c.id]?.let { rows += liveRow(c.id, c.name, it) } }
                 val orphans = Store.channels.filter { it.categoryId !in Store.liveCatNames }
@@ -153,6 +154,7 @@ class MainActivity : AppCompatActivity() {
                     .mapNotNull { v -> Progress.get(this, Progress.vodKey(v.id))?.takeIf { it.resumable }?.let { v to it.ts } }
                     .sortedByDescending { it.second }.map { it.first }.take(RECENT)
                 if (cont.isNotEmpty()) rows += vodRow(getString(R.string.cat_continue), cont)
+                rows += categoriesRow()
                 val recent = Store.vod.filter { it.added > 0 }.sortedByDescending { it.added }.take(RECENT)
                 if (recent.isNotEmpty()) rows += vodRow(getString(R.string.cat_recent), recent)
                 val byCat = Store.vod.groupBy { it.categoryId }
@@ -163,6 +165,7 @@ class MainActivity : AppCompatActivity() {
                     .mapNotNull { s -> Progress.seriesLast(this, s.id)?.let { s to it.second } }
                     .sortedByDescending { it.second }.map { it.first }.take(RECENT)
                 if (cont.isNotEmpty()) rows += seriesRow(getString(R.string.cat_continue), cont)
+                rows += categoriesRow()
                 val recent = Store.series.filter { it.added > 0 }.sortedByDescending { it.added }.take(RECENT)
                 if (recent.isNotEmpty()) rows += seriesRow(getString(R.string.cat_recent), recent)
                 val byCat = Store.series.groupBy { it.categoryId }
@@ -180,6 +183,20 @@ class MainActivity : AppCompatActivity() {
         } else {
             focusFirstCard()
         }
+    }
+
+    /** Fila de categorías: al pulsar una se abre entera en cuadrícula. */
+    private fun categoriesRow(): RowData {
+        val m = mode
+        val adapter = ItemAdapter<Category>(
+            R.layout.card_category,
+            label = { getString(R.string.category_card, it.name, CategoryActivity.countFor(m, it.id)) },
+            zoom = true,
+            onFocus = { c -> setHero(c.name, getString(R.string.category_hint), null) },
+            onClick = { c, _ -> Nav.openCategory(this, m, c.id) },
+        )
+        adapter.items = CategoryActivity.categoriesFor(m)
+        return RowData("__cats", getString(R.string.row_categories), adapter)
     }
 
     private fun liveRow(key: String, title: String, list: List<Channel>): RowData {
