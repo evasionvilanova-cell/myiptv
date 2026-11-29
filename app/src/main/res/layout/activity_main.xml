@@ -73,6 +73,11 @@
                 android:text="@string/tab_search" />
 
             <TextView
+                android:id="@+id/tab_refresh"
+                style="@style/Tab"
+                android:text="@string/tab_refresh" />
+
+            <TextView
                 android:id="@+id/tab_settings"
                 style="@style/Tab"
                 android:text="@string/cat_settings" />

@@ -26,6 +26,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tabs: Map<Mode, TextView>
     private lateinit var tabSettings: TextView
     private lateinit var tabSearch: TextView
+    private lateinit var tabRefresh: TextView
     private var progressVersion = -1
     private val rowsAdapter = RowsAdapter()
 
@@ -55,6 +56,8 @@ class MainActivity : AppCompatActivity() {
         tabSettings = findViewById(R.id.tab_settings)
         tabSearch = findViewById(R.id.tab_search)
         tabSearch.setOnClickListener { startActivity(Intent(this, SearchActivity::class.java)) }
+        tabRefresh = findViewById(R.id.tab_refresh)
+        tabRefresh.setOnClickListener { refreshCatalog() }
 
         tabs.forEach { (m, tv) -> tv.setOnClickListener { switchMode(m) } }
         tabSettings.setOnClickListener {
@@ -71,7 +74,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 val focused = currentFocus
-                if (focused != null && (tabs.values.any { it == focused } || focused == tabSettings || focused == tabSearch)) {
+                if (focused != null && (tabs.values.any { it == focused } || focused == tabSettings || focused == tabSearch || focused == tabRefresh)) {
                     finish()
                 } else {
                     rowsRv.scrollToPosition(0)
@@ -83,8 +86,19 @@ class MainActivity : AppCompatActivity() {
         loadMode(Mode.LIVE)
     }
 
+    /** Vuelve a descargar el catálogo (canales, películas y series nuevas). */
+    private fun refreshCatalog() {
+        Store.reset()
+        Toast.makeText(this, R.string.refreshing, Toast.LENGTH_SHORT).show()
+        loadMode(mode)
+    }
+
     override fun onResume() {
         super.onResume()
+        if (Repo.isStale()) {
+            refreshCatalog()
+            return
+        }
         val newFavs = Prefs.favorites(this)
         if (newFavs != favs) {
             favs = newFavs

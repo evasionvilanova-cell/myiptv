@@ -7,6 +7,14 @@ import kotlinx.coroutines.withContext
 
 /** Carga cada sección una sola vez (aunque la pidan dos pantallas a la vez) y la deja en Store. */
 object Repo {
+    /** Pasado este tiempo, el catálogo se vuelve a descargar solo. */
+    const val MAX_AGE_MS = 6 * 60 * 60 * 1000L
+
+    fun isStale(): Boolean {
+        val oldest = Store.loadedAt.values.minOrNull() ?: return false
+        return System.currentTimeMillis() - oldest > MAX_AGE_MS
+    }
+
     private val locks = Mode.values().associateWith { Mutex() }
 
     /** progress recibe textos tipo "Cargando películas… 12000" (en el hilo principal). */
@@ -50,6 +58,7 @@ object Repo {
                 }
             }
             Store.loaded += m
+            Store.loadedAt[m] = System.currentTimeMillis()
         }
     }
 }

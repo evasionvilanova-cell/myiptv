@@ -58,6 +58,8 @@ object Store {
     val vodCatNames = HashMap<String, String>()
     val seriesCatNames = HashMap<String, String>()
     val loaded = mutableSetOf<Mode>()
+    /** Cuándo se cargó cada sección (para refrescar el catálogo solo). */
+    val loadedAt = HashMap<Mode, Long>()
 
     var playlist: List<PlayItem> = emptyList()
     var currentSeries: Series? = null
@@ -65,7 +67,7 @@ object Store {
     fun reset() {
         channels = emptyList(); vod = emptyList(); series = emptyList()
         liveCats = emptyList(); vodCats = emptyList(); seriesCats = emptyList()
-        liveCatNames.clear(); vodCatNames.clear(); seriesCatNames.clear(); loaded.clear()
+        liveCatNames.clear(); vodCatNames.clear(); seriesCatNames.clear(); loaded.clear(); loadedAt.clear()
         playlist = emptyList(); currentSeries = null
     }
 }
